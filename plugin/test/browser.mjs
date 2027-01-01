@@ -24,12 +24,14 @@ chmodSync(codex, 0o755);
 const config = join(dir, 'companion.json');
 writeFileSync(config, JSON.stringify({ codex, cwd: dir }));
 const runtime = join(dir, 'bridge-runtime');
+const scratchDir = join(dir, 'scratch-codex');
 const server = spawn(process.execPath, [root + 'server.mjs'], {
   env: {
     ...process.env,
     CODEX_LAN_CONFIG: config,
     CODEX_LAN_HOST: '127.0.0.1',
     CODEX_LAN_PORT: '0',
+    CODEX_LAN_SCRATCH_DIR: scratchDir,
     CODEX_LAN_BRIDGE_RUNTIME: runtime,
     CODEX_LAN_DESKTOP_BRIDGE_DIR: join(runtime, 'no-desktop-bridge'),
     CODEX_LAN_BRIDGE_TRANSPORT: 'ipc',
@@ -540,14 +542,19 @@ try {
   assert.equal(await unscopedPhone.locator('#thread-title').innerText(), '新会话');
   await unscopedPhone.locator('#btn-workspace-picker').click();
   await unscopedPhone.locator('#workspace-popover:not(.hidden)').waitFor({ timeout: 5000 });
-  await unscopedPhone.locator('#workspace-popover-list .ws-pick-row').first().click();
+  // First option allows starting a conversation without selecting a workspace/project.
+  const noWorkspaceRow = unscopedPhone.locator('#workspace-popover-list .ws-pick-row[data-ws-none="1"]');
+  await noWorkspaceRow.waitFor({ state: 'visible', timeout: 5000 });
+  assert.match(await noWorkspaceRow.innerText(), /不在项目中工作/);
+  await noWorkspaceRow.click();
   await unscopedPhone.locator('#workspace-popover.hidden').waitFor({ state: 'attached', timeout: 5000 });
+  assert.equal(await unscopedPhone.locator('#ws-trigger-label').innerText(), '不在项目中工作');
   if (shots) {
     mkdirSync(shots, { recursive: true });
     await unscopedPhone.screenshot({ path: join(shots, 'phone-new-draft.png') });
   }
 
-  // Sending the first prompt from Draft Canvas creates the thread via POST /api/threads and streams the reply.
+  // Sending the first prompt from Draft Canvas creates the thread via POST /api/threads with cwd: null and streams the reply.
   await unscopedPhone.locator('#message').fill('手机发起的新会话消息');
   await unscopedPhone.locator('#send:not([disabled])').waitFor({ timeout: 5000 });
   await unscopedPhone.locator('#send').click();
@@ -556,10 +563,19 @@ try {
   assert.match(await unscopedPhone.locator('#log .turn-block .userMessage').first().innerText(), /手机发起的新会话消息/);
   await unscopedPhone.locator('#log .agentMessage').first().waitFor({ timeout: 8000 });
   assert.match(await unscopedPhone.locator('#log .agentMessage').first().innerText(), /手机收到的回复/);
-  assert.equal(
-    unscopedReqs.some((r) => r.method === 'POST' && r.pathname === '/api/threads'),
-    true,
-    'draft send must POST /api/threads to create a new conversation',
+  const createReq = unscopedReqs.find((r) => r.method === 'POST' && r.pathname === '/api/threads');
+  assert.ok(createReq, 'draft send must POST /api/threads to create a new conversation');
+  assert.equal(JSON.parse(createReq.body).cwd, null, 'projectless draft must send cwd: null');
+  const fakeLogText = readFileSync(join(runtime, 'fake-app.log'), 'utf8');
+  const nonEphemeralStarts = fakeLogText
+    .split('\n')
+    .filter((line) => line.startsWith('recv '))
+    .map((line) => JSON.parse(line.slice(5)))
+    .filter((msg) => msg.method === 'thread/start' && msg.params?.ephemeral === false);
+  assert.ok(nonEphemeralStarts.length >= 1, 'fake App Server must receive thread/start');
+  assert.ok(
+    String(nonEphemeralStarts.at(-1).params.cwd || '').startsWith(scratchDir + '/'),
+    'projectless thread/start must use isolated scratch directory instead of defaultCwd or /',
   );
   // New session also appears in the sidebar list.
   await unscopedPhone.locator('#btn-back').click();

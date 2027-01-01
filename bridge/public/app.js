@@ -580,8 +580,10 @@ let draftMode = false,
   canCreateThread = false,
   workspacesLoaded = false,
   workspacesCatalog = [],
+  projectsAuthoritative = false,
+  scratchRoot = '',
   defaultCwd = '',
-  selectedWorkspaceCwd = '',
+  selectedWorkspaceCwd = undefined,
   workspaceSearch = '';
 let quota = null,
   quotaLoading = false,
@@ -621,6 +623,9 @@ function showPairGate(message) {
   draftMode = false;
   canCreateThread = false;
   workspacesLoaded = false;
+  projectsAuthoritative = false;
+  scratchRoot = '';
+  selectedWorkspaceCwd = undefined;
   document.body.classList.add('unpaired');
   $('pair-gate').hidden = false;
   $('status').textContent = '未配对';
@@ -673,37 +678,69 @@ function threadIndicator(t) {
   return 'idle';
 }
 
+const UNGROUPED_KEY = '__ungrouped__';
+const normalizeDirPath = (path) => String(path || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+
+function isScratchCwd(rawPath) {
+  const p = normalizeDirPath(rawPath);
+  if (!p) return true;
+  const root = normalizeDirPath(scratchRoot);
+  if (root) {
+    const lp = p.toLowerCase();
+    const lr = root.toLowerCase();
+    if (lp === lr || lp.startsWith(lr + '/')) return true;
+  }
+  return /(?:^|\/)documents\/codex(?:\/|$)/i.test(p);
+}
+
+function matchProjectWorkspace(rawPath) {
+  const cwd = normalizeDirPath(rawPath);
+  if (!cwd || isScratchCwd(cwd)) return null;
+  const known = workspacesCatalog
+    .map((workspace) => ({ path: normalizeDirPath(workspace?.path), name: workspace?.name || '' }))
+    .filter((workspace) => workspace.path)
+    .sort((a, b) => b.path.length - a.path.length);
+  const hit = known.find((w) => cwd === w.path || cwd.toLowerCase().startsWith(w.path.toLowerCase() + '/'));
+  if (hit) return { path: hit.path, name: hit.name || basename(hit.path) };
+  if (projectsAuthoritative) return null;
+  return { path: cwd, name: basename(cwd) };
+}
+
 function groupThreads(records) {
-  const normalizePath = (path) => String(path || '').replace(/\\/g, '/').replace(/\/+$/, '');
-  const knownWorkspaces = workspacesCatalog
-    .map((workspace) => workspace?.path)
-    .filter(Boolean)
-    .map(normalizePath)
-    .sort((a, b) => b.length - a.length);
-  const defaultWorkspace = normalizePath(defaultCwd || workspacesCatalog[0]?.path || '');
-  const projectPathFor = (thread) => {
-    const cwd = normalizePath(thread.cwd);
-    const project = knownWorkspaces.find((path) => cwd === path || cwd.toLowerCase().startsWith(path.toLowerCase() + '/'));
-    if (project) return project;
-    return defaultWorkspace;
-  };
-  const map = new Map();
   const ordered = [...records].sort((a, b) => {
     return threadRecency(b) - threadRecency(a);
   });
+  const ungrouped = [];
+  const map = new Map();
   for (const t of ordered) {
-    const projectPath = projectPathFor(t);
-    const groupName = basename(projectPath) || '其他会话';
-    if (!map.has(groupName)) map.set(groupName, []);
-    map.get(groupName).push(t);
+    const project = matchProjectWorkspace(t.cwd);
+    if (!project) {
+      ungrouped.push(t);
+      continue;
+    }
+    const groupName = project.name || basename(project.path);
+    if (!map.has(groupName)) map.set(groupName, { cwd: project.path, items: [] });
+    map.get(groupName).items.push(t);
   }
   const groups = [];
-  for (const [name, list] of map) {
+  for (const [name, entry] of map) {
+    const { cwd, items: list } = entry;
     const hasWaiting = list.some((t) => threadIndicator(t) === 'waiting');
     const hasRunning = list.some((t) => threadIndicator(t) === 'running');
     const latest = list.reduce((m, t) => Math.max(m, threadRecency(t)), 0);
-    const cwd = projectPathFor(list[0]);
-    groups.push({ name, cwd, items: list, hasWaiting, hasRunning, latest });
+    groups.push({ key: name, name, cwd, ungrouped: false, items: list, hasWaiting, hasRunning, latest });
+  }
+  if (ungrouped.length) {
+    groups.push({
+      key: UNGROUPED_KEY,
+      name: '',
+      cwd: '',
+      ungrouped: true,
+      items: ungrouped,
+      hasWaiting: ungrouped.some((t) => threadIndicator(t) === 'waiting'),
+      hasRunning: ungrouped.some((t) => threadIndicator(t) === 'running'),
+      latest: ungrouped.reduce((m, t) => Math.max(m, threadRecency(t)), 0),
+    });
   }
   return groups;
 }
@@ -730,41 +767,47 @@ function renderSidebar() {
   const groups = groupThreads(filtered);
   root.replaceChildren(
     ...groups.map((grp, groupIndex) => {
-      const collapsed = collapsedGroups.has(grp.name);
-      const expanded = expandedGroups.has(grp.name);
+      const collapsed = !grp.ungrouped && collapsedGroups.has(grp.key);
+      const expanded = expandedGroups.has(grp.key);
       const listId = 'workspace-group-list-' + groupIndex;
-      const sec = create('section', '', 'ws-group' + (collapsed ? ' collapsed' : ''));
-      const headRow = create('div', '', 'ws-group-head-row');
-      const head = create('button', '', 'ws-group-head');
-      head.type = 'button';
-      head.setAttribute('aria-expanded', String(!collapsed));
-      head.setAttribute('aria-controls', listId);
-      head.title = collapsed ? '展开工作区' : '收起工作区';
-      const folder = create('span', '', 'ws-group-folder');
-      folder.append(svgIcon('folder', 15));
-      const chev = create('span', '', 'ws-group-chevron');
-      chev.append(svgChevron().firstElementChild);
-      head.append(folder, chev, create('span', grp.name, 'ws-group-name'), create('span', String(grp.items.length), 'ws-group-count'));
-      head.onclick = () => {
-        if (collapsedGroups.has(grp.name)) collapsedGroups.delete(grp.name);
-        else collapsedGroups.add(grp.name);
-        saveCollapsedGroups(collapsedGroups);
-        renderSidebar();
-      };
-      headRow.append(head);
-      if (canCreateThread && !readOnly && !snapshotOnly && grp.cwd) {
-        const quickNew = create('button', '', 'ws-group-new');
-        quickNew.type = 'button';
-        quickNew.title = '在 ' + grp.name + ' 新建会话';
-        quickNew.setAttribute('aria-label', quickNew.title);
-        quickNew.append(svgIcon('plus', 14));
-        quickNew.onclick = (e) => {
-          e.stopPropagation();
-          startNewDraft(grp.cwd);
+      const sec = create(
+        'section',
+        '',
+        'ws-group' + (grp.ungrouped ? ' is-ungrouped' : '') + (collapsed ? ' collapsed' : ''),
+      );
+      if (!grp.ungrouped) {
+        const headRow = create('div', '', 'ws-group-head-row');
+        const head = create('button', '', 'ws-group-head');
+        head.type = 'button';
+        head.setAttribute('aria-expanded', String(!collapsed));
+        head.setAttribute('aria-controls', listId);
+        head.title = collapsed ? '展开工作区' : '收起工作区';
+        const folder = create('span', '', 'ws-group-folder');
+        folder.append(svgIcon('folder', 15));
+        const chev = create('span', '', 'ws-group-chevron');
+        chev.append(svgChevron().firstElementChild);
+        head.append(folder, chev, create('span', grp.name, 'ws-group-name'), create('span', String(grp.items.length), 'ws-group-count'));
+        head.onclick = () => {
+          if (collapsedGroups.has(grp.key)) collapsedGroups.delete(grp.key);
+          else collapsedGroups.add(grp.key);
+          saveCollapsedGroups(collapsedGroups);
+          renderSidebar();
         };
-        headRow.append(quickNew);
+        headRow.append(head);
+        if (canCreateThread && !readOnly && !snapshotOnly && grp.cwd) {
+          const quickNew = create('button', '', 'ws-group-new');
+          quickNew.type = 'button';
+          quickNew.title = '在 ' + grp.name + ' 新建会话';
+          quickNew.setAttribute('aria-label', quickNew.title);
+          quickNew.append(svgIcon('plus', 14));
+          quickNew.onclick = (e) => {
+            e.stopPropagation();
+            startNewDraft(grp.cwd);
+          };
+          headRow.append(quickNew);
+        }
+        sec.append(headRow);
       }
-      sec.append(headRow);
 
       const listEl = create('div', '', 'ws-group-items');
       listEl.id = listId;
@@ -813,8 +856,8 @@ function renderSidebar() {
         more.type = 'button';
         more.onclick = (e) => {
           e.stopPropagation();
-          if (expandedGroups.has(grp.name)) expandedGroups.delete(grp.name);
-          else expandedGroups.add(grp.name);
+          if (expandedGroups.has(grp.key)) expandedGroups.delete(grp.key);
+          else expandedGroups.add(grp.key);
           saveExpandedGroups(expandedGroups);
           renderSidebar();
         };
@@ -904,12 +947,14 @@ function closePopovers() {
   $('btn-workspace-picker').setAttribute('aria-expanded', 'false');
 }
 
+const NO_WORKSPACE_SEARCH_TERMS = '不在项目中工作 不选择工作区 无工作区 无项目 不绑定工作区 no project none';
+
 function getWorkspaceOptions() {
   const seen = new Set();
   const options = [];
   const add = (rawPath, explicitName) => {
-    const p = String(rawPath || '').trim().replace(/[\\/]+$/, '');
-    if (!p) return;
+    const p = normalizeDirPath(rawPath);
+    if (!p || isScratchCwd(p)) return;
     const key = p.toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
@@ -917,31 +962,41 @@ function getWorkspaceOptions() {
       path: p,
       name: explicitName || basename(p) || p,
       dirHint: dirnameHint(p),
-      isDefault: Boolean(defaultCwd && p.toLowerCase() === defaultCwd.replace(/[\\/]+$/, '').toLowerCase()),
+      isDefault: Boolean(defaultCwd && p.toLowerCase() === normalizeDirPath(defaultCwd).toLowerCase()),
     });
   };
   if (selectedWorkspaceCwd) add(selectedWorkspaceCwd);
-  if (defaultCwd) add(defaultCwd);
   for (const w of workspacesCatalog) add(w.path, w.name);
-  for (const t of threadRecords) if (t.cwd) add(t.cwd);
+  if (!projectsAuthoritative) {
+    if (defaultCwd) add(defaultCwd);
+    for (const t of threadRecords) if (t.cwd) add(t.cwd);
+  }
   return options;
 }
 
 function renderWorkspaceTrigger() {
+  const triggerBtn = $('btn-workspace-picker');
+  const iconEl = $('ws-trigger-ic');
   const opts = getWorkspaceOptions();
   const cur = selectedWorkspaceCwd ? opts.find((o) => o.path === selectedWorkspaceCwd) : null;
   if (cur) {
+    triggerBtn?.classList.remove('is-none');
+    if (iconEl) iconEl.replaceChildren(svgIcon('folder', 15));
     $('ws-trigger-label').textContent = cur.name;
     $('ws-trigger-path').textContent = cur.dirHint || cur.path;
     $('ws-trigger-path').classList.remove('hidden');
   } else if (selectedWorkspaceCwd) {
+    triggerBtn?.classList.remove('is-none');
+    if (iconEl) iconEl.replaceChildren(svgIcon('folder', 15));
     $('ws-trigger-label').textContent = basename(selectedWorkspaceCwd) || selectedWorkspaceCwd;
     $('ws-trigger-path').textContent = dirnameHint(selectedWorkspaceCwd) || selectedWorkspaceCwd;
     $('ws-trigger-path').classList.remove('hidden');
   } else {
-    $('ws-trigger-label').textContent = '默认工作目录';
-    $('ws-trigger-path').textContent = '';
-    $('ws-trigger-path').classList.add('hidden');
+    triggerBtn?.classList.add('is-none');
+    if (iconEl) iconEl.replaceChildren(svgIcon('spark', 15));
+    $('ws-trigger-label').textContent = '不在项目中工作';
+    $('ws-trigger-path').textContent = '不选择工作区';
+    $('ws-trigger-path').classList.remove('hidden');
   }
 }
 
@@ -953,10 +1008,36 @@ function renderWorkspacePopover() {
   const filtered = q
     ? opts.filter((o) => `${o.name} ${o.dirHint} ${o.path}`.toLowerCase().includes(q))
     : opts;
+  const showNoWorkspace = !q || NO_WORKSPACE_SEARCH_TERMS.includes(q);
 
   const nodes = [];
-  if (!filtered.length) {
-    nodes.push(create('div', q ? '未找到匹配目录' : '暂无已知工作目录，可在下方输入绝对路径', 'list-empty'));
+  if (showNoWorkspace) {
+    const active = !selectedWorkspaceCwd;
+    const row = create('button', '', 'ws-pick-row is-none' + (active ? ' active' : ''));
+    row.type = 'button';
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', String(active));
+    row.dataset.wsPath = '';
+    row.dataset.wsNone = '1';
+    const ic = create('span', '', 'ws-pick-ic');
+    ic.append(svgIcon('spark', 15));
+    const stack = create('span', '', 'ws-pick-text');
+    stack.append(create('span', '不在项目中工作', 'ws-pick-name'));
+    stack.append(create('span', '不选择工作区，直接开始新会话', 'ws-pick-path'));
+    row.append(ic, stack);
+    if (active) row.append(create('span', '✓', 'pop-check'));
+    row.onclick = () => {
+      selectedWorkspaceCwd = null;
+      renderWorkspaceTrigger();
+      closePopovers();
+      controls();
+    };
+    nodes.push(row);
+    if (filtered.length) nodes.push(create('div', '', 'ws-pick-divider'));
+  }
+
+  if (!filtered.length && !showNoWorkspace) {
+    nodes.push(create('div', '未找到匹配目录', 'list-empty'));
   } else {
     for (const o of filtered) {
       const active = selectedWorkspaceCwd === o.path;
@@ -990,12 +1071,15 @@ async function loadWorkspaces() {
     const data = await api('/api/workspaces');
     workspacesLoaded = true;
     canCreateThread = Boolean(data?.canCreate) && !snapshotOnly && !readOnly;
+    projectsAuthoritative = Boolean(data?.projectsAuthoritative);
+    scratchRoot = typeof data?.scratchRoot === 'string' ? data.scratchRoot : '';
     defaultCwd = typeof data?.defaultCwd === 'string' ? data.defaultCwd : '';
     workspacesCatalog = Array.isArray(data?.workspaces) ? data.workspaces : [];
-    if (!selectedWorkspaceCwd) {
-      selectedWorkspaceCwd = defaultCwd || workspacesCatalog[0]?.path || threadRecords.find((t) => t.cwd)?.cwd || '';
+    if (selectedWorkspaceCwd === undefined) {
+      selectedWorkspaceCwd = defaultCwd || workspacesCatalog[0]?.path || null;
     }
     renderWorkspaceTrigger();
+    renderSidebar();
     controls();
   } catch {
     canCreateThread = false;
@@ -1054,7 +1138,7 @@ function startQuotaSync() {
   quotaTimer = setInterval(() => void loadQuota(), 30000);
 }
 
-function startNewDraft(cwdOverride = '') {
+function startNewDraft(cwdOverride = undefined) {
   if (!canCreateThread || readOnly || snapshotOnly) return;
   closePopovers();
   const prevThread = threadRecords.find((t) => t.id === threadId);
@@ -1066,12 +1150,13 @@ function startNewDraft(cwdOverride = '') {
   threadId = null;
   loadingThread = false;
   snapshotLoadedFor = null;
-  if (cwdOverride) {
-    selectedWorkspaceCwd = cwdOverride;
-  } else if (prevThread?.cwd) {
-    selectedWorkspaceCwd = prevThread.cwd;
-  } else if (!selectedWorkspaceCwd) {
-    selectedWorkspaceCwd = defaultCwd || workspacesCatalog[0]?.path || threadRecords.find((t) => t.cwd)?.cwd || '';
+  if (cwdOverride !== undefined) {
+    selectedWorkspaceCwd = cwdOverride && !isScratchCwd(cwdOverride) ? cwdOverride : null;
+  } else if (comingFromThread) {
+    const matched = matchProjectWorkspace(prevThread?.cwd);
+    selectedWorkspaceCwd = matched ? matched.path : null;
+  } else if (selectedWorkspaceCwd === undefined) {
+    selectedWorkspaceCwd = defaultCwd || workspacesCatalog[0]?.path || null;
   }
   if (comingFromThread) {
     $('message').value = '';
@@ -1430,7 +1515,9 @@ function controls() {
     : card
       ? card.name || card.title || card.preview || card.id
       : '选择一个会话';
-  const folder = draftMode ? basename(selectedWorkspaceCwd) : basename(card?.cwd || currentThreadCwd);
+  const activeCwd = draftMode ? selectedWorkspaceCwd : card?.cwd || currentThreadCwd;
+  const matchedProject = matchProjectWorkspace(activeCwd);
+  const folder = matchedProject ? matchedProject.name : '';
   $('thread-title').textContent = displayTitle;
   $('empty-title').textContent = displayTitle;
   $('empty-cwd').textContent = folder;
@@ -3779,9 +3866,10 @@ $('compose').onsubmit = async (e) => {
   controls();
   try {
     if (draftMode) {
-      const cwd = selectedWorkspaceCwd || defaultCwd || undefined;
+      const cwd = selectedWorkspaceCwd ? selectedWorkspaceCwd : null;
       const created = await api('/api/threads', {
-        ...(cwd ? { cwd } : {}),
+        cwd,
+        ...(cwd === null && text ? { prompt: text.slice(0, 120) } : {}),
         ...(selectedModel ? { model: selectedModel } : {}),
         ...(selectedEffort ? { effort: selectedEffort } : {}),
         ...(selectedPermission ? { permission: selectedPermission } : {}),

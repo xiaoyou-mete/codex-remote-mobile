@@ -66,8 +66,9 @@ function fixture() {
     async createThread(params = {}) {
       const id = 'created-' + (this.threads.size + 1);
       this.threads.add(id);
+      const cwd = params.cwd === null || params.cwd === '' ? null : params.cwd || '/tmp';
       return {
-        thread: { id, name: params.title || null, preview: '', status: { type: 'idle' }, cwd: params.cwd || '/tmp' },
+        thread: { id, name: params.title || null, preview: '', status: { type: 'idle' }, ...(cwd ? { cwd } : {}) },
         settings: { model: params.model || 'test-model', effort: params.effort || 'high', permission: params.permission || 'auto' },
       };
     },
@@ -158,6 +159,11 @@ test('scanning the link pairs the phone directly and spends the ticket', async (
   const createdBody = await created.json();
   assert.equal(createdBody.thread.name, '手机新建');
   assert.equal(createdBody.thread.cwd, '/tmp');
+  const createdNoWs = await post(gateway, '/api/threads', { cwd: null, title: '不在项目中' }, cookie);
+  assert.equal(createdNoWs.status, 201);
+  const createdNoWsBody = await createdNoWs.json();
+  assert.equal(createdNoWsBody.thread.name, '不在项目中');
+  assert.equal(createdNoWsBody.thread.cwd, undefined);
 });
 
 test('the desktop code pairs after the link expires and is voided by wrong guesses', async (t) => {

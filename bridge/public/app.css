@@ -698,6 +698,11 @@ body.unpaired #view-app {
   flex-direction: column;
   gap: 2px;
 }
+.ws-group:not(.is-ungrouped) + .ws-group.is-ungrouped {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
 .ws-group-head-row {
   display: flex;
   align-items: center;
@@ -2973,6 +2978,9 @@ article.approval .path {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.ws-trigger.is-none .ws-trigger-path {
+  font-family: inherit;
+}
 .ws-popover {
   position: absolute;
   left: 50%;
@@ -3069,6 +3077,15 @@ article.approval .path {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.ws-pick-row.is-none .ws-pick-path {
+  font-family: inherit;
+}
+.ws-pick-divider {
+  height: 1px;
+  margin: 4px 10px;
+  background: var(--border-subtle);
+  flex: none;
 }
 .ws-popover-custom {
   display: flex;

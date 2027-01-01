@@ -693,25 +693,53 @@ export class MobileGateway {
         !device.threadIds && (typeof this.create === 'function' || typeof b.createThread === 'function');
       if (!canCreate) return json(res, 200, { canCreate: false, defaultCwd: null, workspaces: [] });
       if (this.sync) await this.sync().catch(() => {});
+      const scratchRoot = typeof b.scratchRoot === 'string' && b.scratchRoot.trim()
+        ? b.scratchRoot.trim().replace(/[\\/]+$/, '')
+        : null;
+      const isScratch = (key) => {
+        if (!scratchRoot) return false;
+        const a = key.replace(/\\/g, '/').toLowerCase();
+        const r = scratchRoot.replace(/\\/g, '/').toLowerCase();
+        return a === r || a.startsWith(r + '/');
+      };
       const seen = new Set();
       const workspaces = [];
-      const pushWs = (p, name) => {
+      const pushWs = (p, name, projectId) => {
         if (typeof p !== 'string' || !p.trim()) return;
         const key = p.trim().replace(/[\\/]+$/, '') || p.trim();
-        if (seen.has(key)) return;
+        if (key === '/' || isScratch(key) || seen.has(key)) return;
         seen.add(key);
-        workspaces.push({ path: key, name: name || key.split(/[\\/]/).at(-1) || key });
+        workspaces.push({
+          path: key,
+          name: name || key.split(/[\\/]/).at(-1) || key,
+          ...(projectId ? { projectId } : {}),
+        });
       };
-      if (b.defaultCwd) pushWs(b.defaultCwd);
-      const threadItems = await (this.list ? this.list() : b.listThreads()).catch(() => []);
-      for (const t of threadItems || []) {
-        if (allowed(t.id) && t.cwd) pushWs(t.cwd);
+      const rawWs = await b.listWorkspaces?.().catch(() => null);
+      const authoritative = Boolean(rawWs && !Array.isArray(rawWs) && rawWs.authoritative);
+      const listedWs = Array.isArray(rawWs) ? rawWs : Array.isArray(rawWs?.workspaces) ? rawWs.workspaces : [];
+      if (authoritative) {
+        for (const w of listedWs) pushWs(w.path, w.name, w.projectId);
+      } else {
+        if (b.defaultCwd) pushWs(b.defaultCwd);
+        const threadItems = await (this.list ? this.list() : b.listThreads()).catch(() => []);
+        for (const t of threadItems || []) {
+          if (allowed(t.id) && t.cwd) pushWs(t.cwd);
+        }
+        for (const w of listedWs) pushWs(w.path, w.name, w.projectId);
       }
-      for (const w of (await b.listWorkspaces?.().catch(() => [])) || []) pushWs(w.path, w.name);
+      const defaultCwd =
+        (b.defaultCwd && (!authoritative || seen.has(b.defaultCwd.trim().replace(/[\\/]+$/, '')))
+          ? b.defaultCwd
+          : null) ||
+        workspaces[0]?.path ||
+        null;
       return json(res, 200, {
         canCreate: true,
-        defaultCwd: b.defaultCwd || workspaces[0]?.path || null,
+        defaultCwd,
         workspaces,
+        projectsAuthoritative: authoritative,
+        ...(scratchRoot ? { scratchRoot } : {}),
       });
     }
     const contextRoute = get && path.match(/^\/api\/threads\/([a-zA-Z0-9_-]{1,128})\/context$/);

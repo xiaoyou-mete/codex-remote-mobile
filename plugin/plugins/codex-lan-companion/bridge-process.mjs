@@ -380,15 +380,22 @@ async function status() {
 }
 async function createPhoneThread(params = {}) {
   need(app?.initialized && bridge, 'DISCONNECTED', 'App Server is not connected.');
-  let fallbackCwd = bridge.defaultCwd || null;
-  if (!fallbackCwd) {
-    try {
-      fallbackCwd = loadConfig().cwd ?? null;
-    } catch {}
+  const noWorkspace = params.cwd === null || params.cwd === '';
+  let targetCwd = params.cwd;
+  if (noWorkspace) {
+    targetCwd = null;
+  } else if (targetCwd === undefined) {
+    let fallbackCwd = bridge.defaultCwd || null;
+    if (!fallbackCwd) {
+      try {
+        fallbackCwd = loadConfig().cwd ?? null;
+      } catch {}
+    }
+    targetCwd = fallbackCwd || undefined;
   }
   const result = await bridge.createThread({
     ...params,
-    cwd: params.cwd || fallbackCwd || undefined,
+    cwd: targetCwd,
   });
   const created = result.thread;
   if (sharedMode) {

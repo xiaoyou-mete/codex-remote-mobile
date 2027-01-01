@@ -1,12 +1,53 @@
 import { EventEmitter } from 'node:events';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { approvalMethods } from './app-server-client.mjs';
 
 const fault = (code, status = 409) => Object.assign(new Error(code), { code, status });
 const debug = (...args) => process.env.CODEX_LAN_DEBUG && process.stderr.write('[bridge] ' + args.map((v) => typeof v === 'string' ? v : JSON.stringify(v)).join(' ') + '\n');
+
+const defaultScratchRoot = () => process.env.CODEX_LAN_SCRATCH_DIR || join(homedir(), 'Documents', 'Codex');
+const normalizeDirKey = (p) => String(p || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+function isPathInside(candidate, root) {
+  const c = normalizeDirKey(candidate).toLowerCase();
+  const r = normalizeDirKey(root).toLowerCase();
+  return Boolean(c && r && (c === r || c.startsWith(r + '/')));
+}
+function slugifyScratchHint(hint) {
+  const tokens = String(hint || '')
+    .toLowerCase()
+    .match(/[a-z0-9]+/g);
+  if (!tokens?.length) return 'new-chat';
+  const slug = tokens.join('-').slice(0, 48).replace(/-+$/, '');
+  return slug || 'new-chat';
+}
+function localDateStamp(now = new Date()) {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+function createScratchDir(root, hint) {
+  const dayDir = join(root, localDateStamp());
+  mkdirSync(dayDir, { recursive: true });
+  const base = slugifyScratchHint(hint);
+  for (let i = 1; i <= 999; i++) {
+    const candidate = join(dayDir, i === 1 ? base : `${base}-${i}`);
+    try {
+      mkdirSync(candidate, { recursive: false });
+      return candidate;
+    } catch (err) {
+      if (err?.code === 'EEXIST') continue;
+      throw err;
+    }
+  }
+  const fallback = join(dayDir, `${base}-${randomBytes(4).toString('hex')}`);
+  mkdirSync(fallback, { recursive: true });
+  return fallback;
+}
 
 const VIDEO_MEDIA_MIME_BY_EXT = {
   '.mp4': 'video/mp4',
@@ -508,6 +549,7 @@ export class CodexBridge extends EventEmitter {
       threadIds,
       uploadDir = null,
       defaultCwd = null,
+      scratchRoot = null,
       feedbackFile = null,
       autoTitleTimeoutMs = THREAD_TITLE_TIMEOUT_MS,
     } = {},
@@ -516,6 +558,7 @@ export class CodexBridge extends EventEmitter {
     this.client = client;
     this.uploadDir = uploadDir || null;
     this.defaultCwd = defaultCwd || null;
+    this.scratchRoot = scratchRoot || defaultScratchRoot();
     this.feedbackFile = feedbackFile || null;
     this.autoTitleTimeoutMs = autoTitleTimeoutMs;
     this.scope = new Set(threadIds);
@@ -741,28 +784,43 @@ export class CodexBridge extends EventEmitter {
   async listWorkspaces() {
     const paths = [];
     const seen = new Set();
-    const add = (p, name) => {
+    const add = (p, name, projectId) => {
       if (typeof p !== 'string') return;
       const trimmed = p.trim();
       if (!trimmed || !isAbsolute(trimmed)) return;
       const key = trimmed.replace(/[\\/]+$/, '') || trimmed;
-      if (seen.has(key)) return;
+      if (key === '/' || isPathInside(key, this.scratchRoot) || seen.has(key)) return;
       seen.add(key);
-      paths.push({ path: key, name: name || itemBasename(key) || key });
+      paths.push({
+        path: key,
+        name: name || itemBasename(key) || key,
+        ...(projectId ? { projectId } : {}),
+      });
     };
-    if (this.defaultCwd) add(this.defaultCwd);
     const projRes = await this.client.request('project/list', { limit: 50 }).catch(() => null);
-    for (const proj of projRes?.data ?? []) {
-      for (const root of proj?.roots ?? []) {
-        if (typeof root?.path === 'string') add(root.path, proj.name || undefined);
+    const authoritative = Array.isArray(projRes?.data);
+    if (authoritative) {
+      for (const proj of projRes.data) {
+        for (const root of proj?.roots ?? []) {
+          if (typeof root?.path === 'string') add(root.path, proj.name || undefined, proj.id || undefined);
+        }
       }
     }
-    return paths;
+    if (!authoritative && this.defaultCwd) add(this.defaultCwd);
+    return { workspaces: paths, authoritative };
   }
 
-  async createThread({ cwd, title, model, effort, permission } = {}) {
+  async createThread({ cwd, title, prompt, model, effort, permission } = {}) {
+    const noWorkspace = cwd === null || cwd === '';
     let targetCwd = null;
-    if (cwd !== undefined && cwd !== null && cwd !== '') {
+    if (noWorkspace) {
+      const hint = (typeof title === 'string' && title.trim()) || (typeof prompt === 'string' && prompt.trim()) || '';
+      try {
+        targetCwd = createScratchDir(this.scratchRoot, hint);
+      } catch {
+        targetCwd = createScratchDir(join(homedir(), '.codex', 'scratch'), hint);
+      }
+    } else if (cwd !== undefined) {
       if (typeof cwd !== 'string' || !isAbsolute(cwd.trim())) throw fault('INVALID_CWD', 400);
       const cleaned = cwd.trim();
       let st;
@@ -817,6 +875,7 @@ export class CodexBridge extends EventEmitter {
     if (!cleanTitle && !rawThread.name) {
       this.pendingAutoTitles.set(id, {
         cwd: resolvedCwd,
+        noWorkspace,
         model: recordedSettings?.model || null,
       });
     }
@@ -1140,7 +1199,7 @@ export class CodexBridge extends EventEmitter {
       const meta = this.pendingAutoTitles.get(threadId);
       this.pendingAutoTitles.delete(threadId);
       this.#startAutoThreadTitle(threadId, text, {
-        cwd: meta?.cwd || this.defaultCwd || null,
+        cwd: meta?.noWorkspace ? meta?.cwd || null : meta?.cwd || this.defaultCwd || null,
         model: options.model || meta?.model || this.threadSettings.get(threadId)?.model || null,
       });
     }

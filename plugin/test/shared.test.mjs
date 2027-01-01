@@ -121,12 +121,22 @@ test(
   },
 );
 
-function createFakeObserver(dir, cwd) {
+function createFakeObserver(dir, cwd, scratchDir) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const sockPath = join(dir, 'observer-4242.sock');
   const threads = new Map([
-    ['desktop-1', { id: 'desktop-1', name: '桌面会话', preview: '来自桌面的会话', ephemeral: false, status: { type: 'idle' } }],
-    ['desktop-2', { id: 'desktop-2', name: '历史桌面会话', preview: '较早的桌面会话', ephemeral: false, status: { type: 'notLoaded' } }],
+    ['desktop-1', { id: 'desktop-1', cwd, name: '桌面会话', preview: '来自桌面的会话', ephemeral: false, status: { type: 'idle' } }],
+    [
+      'desktop-2',
+      {
+        id: 'desktop-2',
+        cwd: scratchDir ? join(scratchDir, '2026-12-28', 'lan-fake-scratch') : cwd,
+        name: '历史桌面会话',
+        preview: '较早的桌面会话',
+        ephemeral: false,
+        status: { type: 'notLoaded' },
+      },
+    ],
     ['ephemeral-1', { id: 'ephemeral-1', name: null, preview: '', ephemeral: true, status: { type: 'idle' } }],
   ]);
   const loaded = new Set(['desktop-1', 'ephemeral-1']);
@@ -288,7 +298,7 @@ function createFakeObserver(dir, cwd) {
           const id = 'desktop-new-' + (threads.size + 1);
           const created = {
             id,
-            cwd: params.cwd || cwd,
+            ...(params.cwd ? { cwd: params.cwd } : {}),
             name: null,
             preview: '',
             ephemeral: !!params.ephemeral,
@@ -297,7 +307,18 @@ function createFakeObserver(dir, cwd) {
           };
           threads.set(id, created);
           loaded.add(id);
-          result = { thread: { ...created }, cwd: created.cwd };
+          result = { thread: { ...created }, ...(created.cwd ? { cwd: created.cwd } : {}) };
+        } else if (method === 'project/list') {
+          result = {
+            data: [
+              {
+                id: 'proj-1',
+                name: 'my-project',
+                roots: [{ path: cwd }],
+              },
+            ],
+            nextCursor: null,
+          };
         } else if (method === 'thread/unsubscribe' || method === 'turn/interrupt') {
           result = {};
         } else if (method === 'config/read') {
@@ -360,7 +381,7 @@ function createFakeObserver(dir, cwd) {
   };
 }
 
-async function startServer(t, { desktopDir, configFile, codex, cwd }) {
+async function startServer(t, { desktopDir, configFile, codex, cwd, scratchDir }) {
   const runtime = mkdtempSync(join(tmpdir(), 'lan-shared-runtime-'));
   const child = spawn(process.execPath, [plugin + 'server.mjs'], {
     env: {
@@ -370,6 +391,7 @@ async function startServer(t, { desktopDir, configFile, codex, cwd }) {
       CODEX_LAN_HOST: '127.0.0.1',
       CODEX_LAN_PORT: '0',
       CODEX_LAN_CWD: cwd,
+      ...(scratchDir ? { CODEX_LAN_SCRATCH_DIR: scratchDir } : {}),
       CODEX_LAN_BRIDGE_RUNTIME: runtime,
       CODEX_LAN_DESKTOP_BRIDGE_DIR: desktopDir,
       CODEX_LAN_BRIDGE_TRANSPORT: 'ipc',
@@ -449,12 +471,13 @@ async function pair(origin, secret) {
 test('the bridge joins the desktop App Server and exposes its sessions to the phone', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'lan-shared-'));
   const desktopDir = join(dir, 'desktop-bridge');
+  const scratchDir = join(dir, 'scratch-codex');
   const configFile = join(dir, 'missing.json');
   const fakeCodex = join(dir, 'fake-codex');
   writeFileSync(fakeCodex, '#!/bin/sh\nexit 1\n', { mode: 0o700 });
-  const observer = createFakeObserver(desktopDir, dir);
+  const observer = createFakeObserver(desktopDir, dir, scratchDir);
   await observer.listen();
-  const server = await startServer(t, { desktopDir, configFile, codex: fakeCodex, cwd: dir });
+  const server = await startServer(t, { desktopDir, configFile, codex: fakeCodex, cwd: dir, scratchDir });
   t.after(async () => {
     await observer.close().catch(() => {});
     rmSync(dir, { recursive: true, force: true });
@@ -544,6 +567,9 @@ test('the bridge joins the desktop App Server and exposes its sessions to the ph
   assert.equal(wsRes.status, 200);
   assert.equal(wsRes.body.canCreate, true);
   assert.equal(wsRes.body.defaultCwd, dir);
+  assert.equal(wsRes.body.projectsAuthoritative, true);
+  assert.equal(wsRes.body.scratchRoot, scratchDir);
+  assert.deepEqual(wsRes.body.workspaces, [{ path: dir, name: 'my-project', projectId: 'proj-1' }]);
   const createdRes = await api('/api/threads', { cwd: dir });
   assert.equal(createdRes.status, 201);
   const createdId = createdRes.body.thread.id;
@@ -552,6 +578,21 @@ test('the bridge joins the desktop App Server and exposes its sessions to the ph
   const startCall = observer.calls.find((call) => call.method === 'thread/start');
   assert.equal(startCall?.params?.cwd, dir);
   assert.equal(startCall?.params?.ephemeral, false);
+
+  // Explicitly passing cwd: null creates a Desktop-parity scratch directory under scratchDir/YYYY-MM-DD/<slug>, never '/'.
+  const callsBeforeNoWs = observer.calls.length;
+  const noWsRes = await api('/api/threads', { cwd: null, prompt: 'WiFi setup test' });
+  assert.equal(noWsRes.status, 201);
+  assert.ok(noWsRes.body.thread.cwd.startsWith(scratchDir + '/'), 'scratch cwd must live under scratchDir');
+  assert.match(noWsRes.body.thread.cwd, /\/\d{4}-\d{2}-\d{2}\/wifi-setup-test$/);
+  const noWsStartCall = observer.calls
+    .slice(callsBeforeNoWs)
+    .find((call) => call.method === 'thread/start' && call.params?.ephemeral === false);
+  assert.ok(noWsStartCall, 'projectless create must call thread/start');
+  assert.equal(noWsStartCall.params.cwd, noWsRes.body.thread.cwd);
+  const noWsRes2 = await api('/api/threads', { cwd: null, prompt: 'WiFi setup test' });
+  assert.equal(noWsRes2.status, 201);
+  assert.match(noWsRes2.body.thread.cwd, /\/\d{4}-\d{2}-\d{2}\/wifi-setup-test-2$/);
   const afterCreateList = await api('/api/threads');
   assert.ok(afterCreateList.body.data.some((thread) => thread.id === createdId));
   assert.equal((await api('/api/threads/' + createdId + '/messages', { text: '新建会话首条消息' })).status, 202);
