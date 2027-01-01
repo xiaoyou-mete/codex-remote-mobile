@@ -1439,7 +1439,17 @@ function controls() {
               : '排队模式 · 当前轮次结束后自动执行'
             : '按发送开始新一轮';
 
-  $('stream-working').hidden = draftMode || (!running && !cards.size && !loadingThread);
+  // The active turn already exposes its current work in the stream (for
+  // example, the "正在思考…" disclosure). Keep the footer for states that
+  // have no inline status, such as an empty response stream or thread loading,
+  // and for approval prompts that need attention.
+  const hasInlineWorkingStatus =
+    running &&
+    !cards.size &&
+    !loadingThread &&
+    Boolean($('log').querySelector('.thought-disclosure.is-active, .step-group.is-active'));
+  $('stream-working').hidden =
+    draftMode || hasInlineWorkingStatus || (!running && !cards.size && !loadingThread);
   $('working-label').textContent = loadingThread
     ? '正在加载会话'
     : cards.size
