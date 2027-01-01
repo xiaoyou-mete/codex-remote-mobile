@@ -722,6 +722,11 @@ body.unpaired #view-app {
   background: var(--bg-hover);
   color: var(--fg-2);
 }
+.ws-group-folder {
+  display: inline-flex;
+  color: var(--fg-muted);
+  flex: none;
+}
 .ws-group-new {
   width: 28px;
   height: 28px;
@@ -797,6 +802,19 @@ body.unpaired #view-app {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+.ws-group-more {
+  align-self: flex-start;
+  border: none;
+  background: transparent;
+  color: var(--fg-muted);
+  padding: 6px 14px;
+  font-size: 12px;
+}
+.ws-group-more:hover,
+.ws-group-more:active {
+  background: var(--bg-hover);
+  color: var(--fg-2);
 }
 
 .conv-item {

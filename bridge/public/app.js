@@ -1,8 +1,10 @@
 const $ = (id) => document.getElementById(id);
 const THEME_KEY = 'codex_lan_theme';
 const COLLAPSED_GROUPS_KEY = 'codex_lan_collapsed_groups';
+const EXPANDED_GROUPS_KEY = 'codex_lan_expanded_groups';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const MAX_UPLOAD_IMAGES = 4;
+const MAX_VISIBLE_THREADS = 5;
 
 const PERMISSION_MODES = [
   {
@@ -515,6 +517,19 @@ function saveCollapsedGroups(groups) {
     localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify([...groups]));
   } catch {}
 }
+function loadExpandedGroups() {
+  try {
+    const value = JSON.parse(localStorage.getItem(EXPANDED_GROUPS_KEY) || '[]');
+    return new Set(Array.isArray(value) ? value.filter((name) => typeof name === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+function saveExpandedGroups(groups) {
+  try {
+    localStorage.setItem(EXPANDED_GROUPS_KEY, JSON.stringify([...groups]));
+  } catch {}
+}
 
 /* ---- App State ---- */
 let snapshotOnly = false,
@@ -528,6 +543,7 @@ let source,
   sidebarFilter = 'all',
   sidebarSearch = '',
   collapsedGroups = loadCollapsedGroups(),
+  expandedGroups = loadExpandedGroups(),
   threadId,
   currentThreadCwd = '',
   turnId,
@@ -712,10 +728,10 @@ function renderSidebar() {
   }
 
   const groups = groupThreads(filtered);
-  const filtering = Boolean(q || sidebarFilter !== 'all');
   root.replaceChildren(
     ...groups.map((grp, groupIndex) => {
-      const collapsed = !filtering && collapsedGroups.has(grp.name);
+      const collapsed = collapsedGroups.has(grp.name);
+      const expanded = expandedGroups.has(grp.name);
       const listId = 'workspace-group-list-' + groupIndex;
       const sec = create('section', '', 'ws-group' + (collapsed ? ' collapsed' : ''));
       const headRow = create('div', '', 'ws-group-head-row');
@@ -723,9 +739,12 @@ function renderSidebar() {
       head.type = 'button';
       head.setAttribute('aria-expanded', String(!collapsed));
       head.setAttribute('aria-controls', listId);
+      head.title = collapsed ? '展开工作区' : '收起工作区';
+      const folder = create('span', '', 'ws-group-folder');
+      folder.append(svgIcon('folder', 15));
       const chev = create('span', '', 'ws-group-chevron');
       chev.append(svgChevron().firstElementChild);
-      head.append(chev, create('span', grp.name, 'ws-group-name'), create('span', String(grp.items.length), 'ws-group-count'));
+      head.append(folder, chev, create('span', grp.name, 'ws-group-name'), create('span', String(grp.items.length), 'ws-group-count'));
       head.onclick = () => {
         if (collapsedGroups.has(grp.name)) collapsedGroups.delete(grp.name);
         else collapsedGroups.add(grp.name);
@@ -750,7 +769,8 @@ function renderSidebar() {
       const listEl = create('div', '', 'ws-group-items');
       listEl.id = listId;
       listEl.hidden = collapsed;
-      for (const t of grp.items) {
+      const visibleItems = expanded ? grp.items : grp.items.slice(0, MAX_VISIBLE_THREADS);
+      for (const t of visibleItems) {
         const ind = threadIndicator(t);
         const active = !draftMode && t.id === threadId;
         const btn = create('button', '', 'conv-item' + (active ? ' active' : ''));
@@ -787,6 +807,18 @@ function renderSidebar() {
         listEl.append(btn);
       }
       sec.append(listEl);
+      if (!collapsed && grp.items.length > MAX_VISIBLE_THREADS) {
+        const more = create('button', expanded ? '收起' : '展开显示', 'ws-group-more');
+        more.type = 'button';
+        more.onclick = (e) => {
+          e.stopPropagation();
+          if (expandedGroups.has(grp.name)) expandedGroups.delete(grp.name);
+          else expandedGroups.add(grp.name);
+          saveExpandedGroups(expandedGroups);
+          renderSidebar();
+        };
+        sec.append(more);
+      }
       return sec;
     }),
   );
