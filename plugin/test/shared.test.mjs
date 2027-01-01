@@ -229,6 +229,34 @@ function createFakeObserver(dir, cwd) {
           const thread = threads.get(params.threadId);
           if (!thread) throw Object.assign(new Error('thread not found'), { code: -32603 });
           const turnId = 'turn-new';
+          if (!thread.ephemeral && !thread.preview && params.input?.[0]?.text) {
+            thread.preview = params.input[0].text;
+          }
+          if (thread.ephemeral && thread.threadSource === 'thread_title') {
+            reply({ result: { turn: { id: turnId } } });
+            setTimeout(() => {
+              if (!watched.has(params.threadId)) return;
+              broadcast({
+                event: 'notification',
+                message: {
+                  method: 'item/completed',
+                  params: {
+                    threadId: params.threadId,
+                    turnId,
+                    item: { id: 'title-item', type: 'agentMessage', text: '{"title":"测试新建会话标题"}' },
+                  },
+                },
+              });
+              broadcast({
+                event: 'notification',
+                message: {
+                  method: 'turn/completed',
+                  params: { threadId: params.threadId, turn: { id: turnId, status: 'completed' } },
+                },
+              });
+            }, 15);
+            return;
+          }
           if (params.input?.[0]?.text?.includes('审批')) {
             const id = ++approvalId;
             approvals.set(id, { id, threadId: params.threadId, turnId });
@@ -264,11 +292,16 @@ function createFakeObserver(dir, cwd) {
             name: null,
             preview: '',
             ephemeral: !!params.ephemeral,
+            threadSource: params.threadSource || null,
             status: { type: 'idle' },
           };
           threads.set(id, created);
           loaded.add(id);
           result = { thread: { ...created }, cwd: created.cwd };
+        } else if (method === 'thread/unsubscribe' || method === 'turn/interrupt') {
+          result = {};
+        } else if (method === 'config/read') {
+          result = { config: { model: 'gpt-5', mcp_servers: {} } };
         } else if (method === 'thread/name/set') {
           const thread = threads.get(params.threadId);
           if (thread) thread.name = params.name;
@@ -522,6 +555,13 @@ test('the bridge joins the desktop App Server and exposes its sessions to the ph
   const afterCreateList = await api('/api/threads');
   assert.ok(afterCreateList.body.data.some((thread) => thread.id === createdId));
   assert.equal((await api('/api/threads/' + createdId + '/messages', { text: '新建会话首条消息' })).status, 202);
+  const titledThread = await waitFor(async () => {
+    const { body } = await api('/api/threads');
+    const found = body.data.find((thread) => thread.id === createdId);
+    return found?.name === '测试新建会话标题' ? found : null;
+  }, 4000);
+  assert.equal(titledThread.name, '测试新建会话标题');
+  assert.equal(titledThread.preview, '新建会话首条消息');
 
   // Scoped pairing for one desktop session works; threads that are not
   // attached (ephemeral drafts) cannot be registered.

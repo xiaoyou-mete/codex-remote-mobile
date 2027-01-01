@@ -39,8 +39,101 @@ const MAX_LOCAL_MEDIA_BYTES = 32 * 1024 * 1024;
 const MAX_MEDIA_ENTRIES = 500;
 const MAX_EXTRACTED_CACHE = 12;
 const FEEDBACK_RATINGS = new Set(['up', 'down']);
+const THREAD_TITLE_MAX_CHARS = 36;
+const THREAD_TITLE_PROMPT_MAX_BYTES = 960;
+const THREAD_TITLE_TIMEOUT_MS = 30_000;
+const THREAD_TITLE_MAX_RESPONSE_BYTES = 8 * 1024;
+const THREAD_TITLE_SCHEMA = {
+  type: 'object',
+  properties: {
+    title: {
+      type: 'string',
+      minLength: 1,
+      maxLength: THREAD_TITLE_MAX_CHARS,
+    },
+  },
+  required: ['title'],
+  additionalProperties: false,
+};
+const THREAD_TITLE_INSTRUCTIONS =
+  `Generate a concise, single-line task title of at most ${THREAD_TITLE_MAX_CHARS} characters ` +
+  'and under five words where possible. Start with an imperative verb. Capitalize only the ' +
+  "first word unless the user's language, proper nouns, acronyms, or code terms require " +
+  "otherwise. Preserve ticket references exactly. Write in the user's language. " +
+  'Do not use quotes, markdown, or trailing punctuation. Do not answer the request.';
+const TITLE_THREAD_CONFIG = {
+  'features.apps': false,
+  'features.code_mode': false,
+  'features.code_mode_only': false,
+  'features.context_management': false,
+  'features.current_time_reminder': false,
+  'features.deferred_executor': false,
+  'features.enable_fanout': false,
+  'features.goals': false,
+  'features.hooks': false,
+  'features.image_generation': false,
+  'features.memories': false,
+  'features.multi_agent': false,
+  'features.multi_agent_v2': false,
+  'features.plugins': false,
+  'features.request_permissions_tool': false,
+  'features.shell_snapshot': false,
+  'features.shell_tool': false,
+  'features.standalone_web_search': false,
+  'features.token_budget': false,
+  'features.tool_suggest': false,
+  'features.unified_exec': false,
+  'features.view_image': false,
+  'cloud.skills.enabled': false,
+  'skills.include_instructions': false,
+  'tools.experimental_request_user_input.enabled': false,
+  'tools.update_plan.enabled': false,
+  web_search: 'disabled',
+};
 const DATA_IMAGE_RE = /^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i;
 const IMAGE_TAG_PATH_RE = /<image\b[^>]*\bpath="([^"]+)"/i;
+
+export function buildThreadTitlePrompt(userMessage) {
+  const trimmed = String(userMessage ?? '').trim();
+  if (!trimmed) return '';
+  const prefix = `${THREAD_TITLE_INSTRUCTIONS}\n\nUser prompt:\n`;
+  const remainingBytes = Math.max(0, THREAD_TITLE_PROMPT_MAX_BYTES - Buffer.byteLength(prefix, 'utf8'));
+  let usedBytes = 0;
+  let excerpt = '';
+  for (const ch of trimmed) {
+    const size = Buffer.byteLength(ch, 'utf8');
+    if (usedBytes + size > remainingBytes) break;
+    excerpt += ch;
+    usedBytes += size;
+  }
+  return `${prefix}${excerpt}`;
+}
+
+export function parseGeneratedThreadTitle(response) {
+  if (typeof response !== 'string') return null;
+  let candidate = response.trim();
+  if (!candidate) return null;
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(candidate);
+  if (fenced) candidate = fenced[1].trim();
+  if (!candidate.startsWith('{')) return null;
+  let parsed;
+  try {
+    parsed = JSON.parse(candidate);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || typeof parsed.title !== 'string') {
+    return null;
+  }
+  const normalized = parsed.title
+    .trim()
+    .replace(/^["'`“”‘’]+|["'`“”‘’]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/[.?!。？！]+$/g, '')
+    .trim();
+  if (!normalized) return null;
+  return Array.from(normalized).slice(0, THREAD_TITLE_MAX_CHARS).join('');
+}
 
 function parseDataImage(dataUrl, maxBytes = MAX_IMAGE_BYTES) {
   if (typeof dataUrl !== 'string') return null;
@@ -409,12 +502,22 @@ function choices(method, p, file) {
 }
 
 export class CodexBridge extends EventEmitter {
-  constructor(client, { threadIds, uploadDir = null, defaultCwd = null, feedbackFile = null } = {}) {
+  constructor(
+    client,
+    {
+      threadIds,
+      uploadDir = null,
+      defaultCwd = null,
+      feedbackFile = null,
+      autoTitleTimeoutMs = THREAD_TITLE_TIMEOUT_MS,
+    } = {},
+  ) {
     super();
     this.client = client;
     this.uploadDir = uploadDir || null;
     this.defaultCwd = defaultCwd || null;
     this.feedbackFile = feedbackFile || null;
+    this.autoTitleTimeoutMs = autoTitleTimeoutMs;
     this.scope = new Set(threadIds);
     this.threads = new Set();
     this.joining = new Map();
@@ -426,6 +529,8 @@ export class CodexBridge extends EventEmitter {
     this.rolloutScans = new Map();
     this.threadPaths = new Map();
     this.threadSettings = new Map();
+    this.pendingAutoTitles = new Map();
+    this.activeAutoTitles = new Map();
     this.feedback = new Map();
     this.#loadFeedback();
     this.sequence = 0;
@@ -437,6 +542,9 @@ export class CodexBridge extends EventEmitter {
       if (job) job.early = job.early.filter((m) => m.id !== id);
     });
     client.on('disconnected', () => {
+      for (const controller of this.activeAutoTitles.values()) controller.abort();
+      this.activeAutoTitles.clear();
+      this.pendingAutoTitles.clear();
       this.threads.clear();
       this.joining.clear();
       this.requests.clear();
@@ -705,12 +813,19 @@ export class CodexBridge extends EventEmitter {
       ...settingsPatch,
     });
     const rawThread = res.thread || {};
+    const resolvedCwd = res.cwd || rawThread.cwd || targetCwd || null;
+    if (!cleanTitle && !rawThread.name) {
+      this.pendingAutoTitles.set(id, {
+        cwd: resolvedCwd,
+        model: recordedSettings?.model || null,
+      });
+    }
     const created = {
       id,
       name: cleanTitle || rawThread.name || null,
       preview: rawThread.preview || '',
       status: rawThread.status || { type: 'idle' },
-      ...(res.cwd || rawThread.cwd || targetCwd ? { cwd: res.cwd || rawThread.cwd || targetCwd } : {}),
+      ...(resolvedCwd ? { cwd: resolvedCwd } : {}),
       ...(recordedSettings?.model ? { model: recordedSettings.model } : {}),
       ...(recordedSettings?.effort ? { reasoningEffort: recordedSettings.effort } : {}),
       updatedAt: rawThread.updatedAt ?? Math.floor(Date.now() / 1000),
@@ -1021,7 +1136,173 @@ export class CodexBridge extends EventEmitter {
     }
     if (Object.keys(settingsPatch).length) this.#recordThreadSettings(threadId, settingsPatch);
     const { turn } = await this.client.request('turn/start', params);
+    if (this.pendingAutoTitles.has(threadId) && typeof text === 'string' && text.trim()) {
+      const meta = this.pendingAutoTitles.get(threadId);
+      this.pendingAutoTitles.delete(threadId);
+      this.#startAutoThreadTitle(threadId, text, {
+        cwd: meta?.cwd || this.defaultCwd || null,
+        model: options.model || meta?.model || this.threadSettings.get(threadId)?.model || null,
+      });
+    }
     return { turnId: turn.id };
+  }
+
+  #cancelAutoThreadTitle(threadId) {
+    const controller = this.activeAutoTitles.get(threadId);
+    if (!controller) return;
+    this.activeAutoTitles.delete(threadId);
+    controller.abort();
+  }
+
+  #startAutoThreadTitle(threadId, userText, { cwd = null, model = null } = {}) {
+    const prompt = buildThreadTitlePrompt(userText);
+    if (!prompt) return;
+    this.#cancelAutoThreadTitle(threadId);
+    const controller = new AbortController();
+    this.activeAutoTitles.set(threadId, controller);
+    void this.#generateThreadTitle(threadId, prompt, { cwd, model }, controller).catch((err) => {
+      debug('autoTitle.error', threadId, err?.message || String(err));
+    });
+  }
+
+  async #generateThreadTitle(threadId, prompt, { cwd = null, model = null }, controller) {
+    const { signal } = controller;
+    let tempThreadId = null;
+    let tempTurnId = null;
+    let turnFinished = false;
+    let timer = null;
+    let onNotification = null;
+    let onAbort = null;
+    try {
+      if (signal.aborted || !this.threads.has(threadId)) return;
+      const configRes = await this.client.request('config/read', {}, { timeoutMs: 5000 }).catch(() => null);
+      if (signal.aborted || !this.threads.has(threadId)) return;
+      const cfg = configRes?.config ?? {};
+      const disabledMcp = {};
+      if (cfg.mcp_servers && typeof cfg.mcp_servers === 'object' && !Array.isArray(cfg.mcp_servers)) {
+        for (const name of Object.keys(cfg.mcp_servers)) {
+          disabledMcp[name] = { enabled: false };
+        }
+      }
+      const chosenModel = model || (typeof cfg.model === 'string' && cfg.model) || null;
+      const baseParams = {
+        ephemeral: true,
+        approvalPolicy: 'never',
+        sandbox: 'read-only',
+        threadSource: 'thread_title',
+        ...(cwd ? { cwd } : {}),
+        ...(chosenModel ? { model: chosenModel } : {}),
+      };
+      const fullConfig = { ...TITLE_THREAD_CONFIG, mcp_servers: disabledMcp };
+      let started;
+      try {
+        started = await this.client.request(
+          'thread/start',
+          { ...baseParams, config: fullConfig },
+          { timeoutMs: 12000 },
+        );
+      } catch {
+        if (signal.aborted || !this.threads.has(threadId)) return;
+        started = await this.client.request(
+          'thread/start',
+          {
+            ephemeral: true,
+            approvalPolicy: 'never',
+            sandbox: 'read-only',
+            ...(cwd ? { cwd } : {}),
+            ...(chosenModel ? { model: chosenModel } : {}),
+          },
+          { timeoutMs: 12000 },
+        );
+      }
+      tempThreadId = started?.thread?.id || null;
+      if (!tempThreadId || signal.aborted || !this.threads.has(threadId)) return;
+
+      const responsePromise = new Promise((resolve, reject) => {
+        let finalText = null;
+        let streamedText = '';
+        let settled = false;
+        const finish = (err, value) => {
+          if (settled) return;
+          settled = true;
+          if (err) reject(err);
+          else resolve(value);
+        };
+        timer = setTimeout(() => finish(new Error('AUTO_TITLE_TIMEOUT')), this.autoTitleTimeoutMs);
+        timer.unref?.();
+        onAbort = () => finish(new Error('AUTO_TITLE_ABORTED'));
+        signal.addEventListener('abort', onAbort, { once: true });
+        onNotification = (m) => {
+          const p = m?.params;
+          if (!p || p.threadId !== tempThreadId) return;
+          if (tempTurnId && p.turnId && p.turnId !== tempTurnId) return;
+          if (m.method === 'item/agentMessage/delta' && typeof p.delta === 'string') {
+            if (Buffer.byteLength(streamedText, 'utf8') + Buffer.byteLength(p.delta, 'utf8') <= THREAD_TITLE_MAX_RESPONSE_BYTES) {
+              streamedText += p.delta;
+            }
+          } else if (m.method === 'item/completed' && p.item?.type === 'agentMessage') {
+            const text = typeof p.item.text === 'string' ? p.item.text : '';
+            if (Buffer.byteLength(text, 'utf8') > THREAD_TITLE_MAX_RESPONSE_BYTES) {
+              finish(new Error('AUTO_TITLE_TOO_LARGE'));
+              return;
+            }
+            finalText = text;
+          } else if (m.method === 'turn/completed') {
+            if (tempTurnId && p.turn?.id && p.turn.id !== tempTurnId) return;
+            turnFinished = true;
+            if (p.turn?.status && p.turn.status !== 'completed') {
+              finish(new Error(`AUTO_TITLE_TURN_${p.turn.status}`));
+              return;
+            }
+            finish(null, finalText ?? streamedText);
+          }
+        };
+        this.client.on('notification', onNotification);
+      });
+      responsePromise.catch(() => {});
+
+      this.client.watch?.(tempThreadId);
+      const turnRes = await this.client.request(
+        'turn/start',
+        {
+          threadId: tempThreadId,
+          input: [{ type: 'text', text: prompt, text_elements: [] }],
+          outputSchema: THREAD_TITLE_SCHEMA,
+          effort: 'low',
+        },
+        { timeoutMs: 12000 },
+      );
+      tempTurnId = turnRes?.turn?.id || null;
+      const rawResponse = await responsePromise;
+      const title = parseGeneratedThreadTitle(rawResponse);
+      if (!title || signal.aborted || !this.threads.has(threadId)) return;
+
+      const current = await this.#read(threadId).catch(() => null);
+      if (signal.aborted || !this.threads.has(threadId)) return;
+      if (typeof current?.name === 'string' && current.name.trim()) return;
+
+      await this.client.request('thread/name/set', { threadId, name: title }, { timeoutMs: 8000 });
+      if (signal.aborted || !this.threads.has(threadId)) return;
+      this.#publish('thread.name', { threadId, name: title });
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (onAbort) signal.removeEventListener('abort', onAbort);
+      if (onNotification) this.client.off('notification', onNotification);
+      if (tempThreadId) {
+        this.client.unwatch?.(tempThreadId);
+        if (!turnFinished && tempTurnId) {
+          void this.client
+            .request('turn/interrupt', { threadId: tempThreadId, turnId: tempTurnId }, { timeoutMs: 5000 })
+            .catch(() => {});
+        }
+        void this.client
+          .request('thread/unsubscribe', { threadId: tempThreadId }, { timeoutMs: 5000 })
+          .catch(() => {});
+      }
+      if (this.activeAutoTitles.get(threadId) === controller) {
+        this.activeAutoTitles.delete(threadId);
+      }
+    }
   }
 
   async enqueue(threadId, text, options = {}) {
@@ -1121,11 +1402,22 @@ export class CodexBridge extends EventEmitter {
           this.#remove(p.requestId, 'resolved');
         break;
       case 'thread/closed':
+        this.pendingAutoTitles.delete(threadId);
+        this.#cancelAutoThreadTitle(threadId);
         this.#clear(threadId);
         this.threads.delete(threadId);
         this.client.unwatch?.(threadId);
         this.#publish('thread.closed', { threadId });
         break;
+      case 'thread/name/updated': {
+        const nextName = typeof p.threadName === 'string' ? p.threadName.trim() : '';
+        if (nextName) {
+          this.pendingAutoTitles.delete(threadId);
+          this.#cancelAutoThreadTitle(threadId);
+        }
+        this.#publish('thread.name', { threadId, name: nextName || null });
+        break;
+      }
       case 'thread/status/changed':
         if (p.status.type === 'idle' || p.status.type === 'notLoaded') this.#clear(threadId);
         this.#publish('thread.status', { threadId, status: p.status });

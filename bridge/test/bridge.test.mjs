@@ -5,7 +5,12 @@ import { join } from 'node:path';
 import { test, afterEach } from 'node:test';
 import { WebSocketServer } from 'ws';
 import { AppServerClient } from '../src/app-server-client.mjs';
-import { CodexBridge, itemView } from '../src/bridge.mjs';
+import {
+  CodexBridge,
+  buildThreadTitlePrompt,
+  itemView,
+  parseGeneratedThreadTitle,
+} from '../src/bridge.mjs';
 import { MobileGateway } from '../src/gateway.mjs';
 
 const sockets = [];
@@ -198,4 +203,190 @@ test('itemView registers inline markdown images emitted inside agentMessage', ()
   assert.equal(registered.length, 1);
   assert.equal(registered[0].path, '/tmp/preview.jpg');
   assert.deepEqual(view.inlineMedia, { '/tmp/preview.jpg': '/api/media/media-inline-1' });
+});
+
+test('buildThreadTitlePrompt and parseGeneratedThreadTitle normalize and bound Unicode safely', () => {
+  assert.equal(buildThreadTitlePrompt('   '), '');
+  const longCjk = '手机端发起的消息没有下面的小字排查原因'.repeat(40);
+  const prompt = buildThreadTitlePrompt(longCjk);
+  assert(Buffer.byteLength(prompt, 'utf8') <= 960);
+  assert(!prompt.includes('\uFFFD'));
+
+  assert.equal(parseGeneratedThreadTitle('{"title":"排查手机端副标题缺失"}'), '排查手机端副标题缺失');
+  assert.equal(
+    parseGeneratedThreadTitle('```json\n{"title": "  “Fix mobile subtitle。”  "}\n```'),
+    'Fix mobile subtitle',
+  );
+  assert.equal(parseGeneratedThreadTitle('{"title":"' + '字'.repeat(50) + '"}'), '字'.repeat(36));
+  assert.equal(parseGeneratedThreadTitle('not json'), null);
+  assert.equal(parseGeneratedThreadTitle('{"title":"   "}'), null);
+});
+
+test('createThread + first sendMessage auto-generates title via ephemeral thread without overwriting manual names', async () => {
+  const { EventEmitter } = await import('node:events');
+  const calls = [];
+  const watched = new Set();
+  const threads = new Map();
+  let nextId = 0;
+
+  const client = Object.assign(new EventEmitter(), {
+    initialized: true,
+    hostSubscription: true,
+    watch(id) {
+      watched.add(id);
+    },
+    unwatch(id) {
+      watched.delete(id);
+    },
+    async request(method, params = {}) {
+      calls.push({ method, params });
+      if (method === 'config/read') {
+        return { config: { model: 'gpt-5', mcp_servers: { codex_app: { command: 'x' } } } };
+      }
+      if (method === 'thread/start') {
+        const id = `t-${++nextId}`;
+        const rec = { id, name: null, preview: '', ephemeral: !!params.ephemeral, status: { type: 'idle' } };
+        threads.set(id, rec);
+        return { thread: { ...rec }, cwd: params.cwd || '/tmp', model: params.model || 'gpt-5' };
+      }
+      if (method === 'turn/start') {
+        const rec = threads.get(params.threadId);
+        const turnId = `turn-${++nextId}`;
+        if (!rec.ephemeral && !rec.preview) {
+          rec.preview = params.input?.[0]?.text || '';
+        }
+        if (rec.ephemeral) {
+          queueMicrotask(() => {
+            client.emit('notification', {
+              method: 'item/completed',
+              params: {
+                threadId: params.threadId,
+                turnId,
+                item: { id: 'msg-title', type: 'agentMessage', text: '{"title":"排查手机端副标题缺失。"}' },
+              },
+            });
+            client.emit('notification', {
+              method: 'turn/completed',
+              params: { threadId: params.threadId, turn: { id: turnId, status: 'completed' } },
+            });
+          });
+        }
+        return { turn: { id: turnId } };
+      }
+      if (method === 'thread/read') {
+        return { thread: { ...threads.get(params.threadId) } };
+      }
+      if (method === 'thread/name/set') {
+        const rec = threads.get(params.threadId);
+        if (rec) rec.name = params.name;
+        return {};
+      }
+      if (method === 'thread/unsubscribe' || method === 'turn/interrupt') {
+        return {};
+      }
+      return {};
+    },
+  });
+
+  const bridge = new CodexBridge(client, { threadIds: [], autoTitleTimeoutMs: 2000 });
+  const nameEventPromise = new Promise((resolve) => bridge.once('thread.name', resolve));
+
+  const { thread } = await bridge.createThread({});
+  assert.equal(thread.name, null);
+  await bridge.sendMessage(thread.id, '手机端发起的消息，没有下面的小字，排查一下原因');
+
+  const nameEvent = await nameEventPromise;
+  assert.deepEqual(
+    { threadId: nameEvent.threadId, name: nameEvent.name },
+    { threadId: thread.id, name: '排查手机端副标题缺失' },
+  );
+  assert.equal(threads.get(thread.id).name, '排查手机端副标题缺失');
+
+  const tempStart = calls.find((c) => c.method === 'thread/start' && c.params.ephemeral === true);
+  assert.ok(tempStart, 'should start an ephemeral thread for title generation');
+  assert.equal(tempStart.params.approvalPolicy, 'never');
+  assert.equal(tempStart.params.sandbox, 'read-only');
+  assert.equal(tempStart.params.threadSource, 'thread_title');
+  assert.deepEqual(tempStart.params.config?.mcp_servers, { codex_app: { enabled: false } });
+  const tempId = [...threads.values()].find((t) => t.ephemeral).id;
+  assert.equal(watched.has(tempId), false, 'temporary title thread should be unwatched after completion');
+  assert.ok(
+    calls.some((c) => c.method === 'thread/unsubscribe' && c.params.threadId === tempId),
+    'temporary title thread should be unsubscribed',
+  );
+
+  // Subsequent messages on the same thread do not re-trigger auto-title.
+  const startsBefore = calls.filter((c) => c.method === 'thread/start' && c.params.ephemeral).length;
+  await bridge.sendMessage(thread.id, '补充一条追问');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(
+    calls.filter((c) => c.method === 'thread/start' && c.params.ephemeral).length,
+    startsBefore,
+  );
+
+  // Explicitly titled threads never trigger auto-title.
+  const titled = await bridge.createThread({ title: '手动标题' });
+  await bridge.sendMessage(titled.thread.id, '你好');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(
+    calls.filter((c) => c.method === 'thread/start' && c.params.ephemeral).length,
+    startsBefore,
+  );
+});
+
+test('auto-title aborts and does not overwrite when thread/name/updated arrives first', async () => {
+  const { EventEmitter } = await import('node:events');
+  const calls = [];
+  const threads = new Map();
+  let nextId = 0;
+
+  const client = Object.assign(new EventEmitter(), {
+    initialized: true,
+    hostSubscription: true,
+    watch() {},
+    unwatch() {},
+    async request(method, params = {}) {
+      calls.push({ method, params });
+      if (method === 'config/read') return { config: {} };
+      if (method === 'thread/start') {
+        const id = `t-${++nextId}`;
+        const rec = { id, name: null, preview: '', ephemeral: !!params.ephemeral, status: { type: 'idle' } };
+        threads.set(id, rec);
+        return { thread: { ...rec } };
+      }
+      if (method === 'turn/start') {
+        const turnId = `turn-${++nextId}`;
+        const rec = threads.get(params.threadId);
+        if (rec?.ephemeral) {
+          // Simulate a manual rename arriving before the title turn finishes.
+          setTimeout(() => {
+            client.emit('notification', {
+              method: 'thread/name/updated',
+              params: { threadId: 't-1', threadName: '用户手动重命名' },
+            });
+          }, 5);
+        }
+        return { turn: { id: turnId } };
+      }
+      if (method === 'thread/read') return { thread: { ...threads.get(params.threadId) } };
+      return {};
+    },
+  });
+
+  const bridge = new CodexBridge(client, { threadIds: [], autoTitleTimeoutMs: 2000 });
+  const { thread } = await bridge.createThread({});
+  const renameEvent = new Promise((resolve) => bridge.once('thread.name', resolve));
+  await bridge.sendMessage(thread.id, '帮我排查一个问题');
+  const ev = await renameEvent;
+  assert.equal(ev.name, '用户手动重命名');
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(
+    calls.some((c) => c.method === 'thread/name/set'),
+    false,
+    'auto-title must not overwrite a manual rename',
+  );
+  assert.ok(
+    calls.some((c) => c.method === 'turn/interrupt'),
+    'aborted auto-title should interrupt the temporary turn',
+  );
 });

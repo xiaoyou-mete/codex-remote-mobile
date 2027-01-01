@@ -247,6 +247,15 @@ function setApp(client, next, { shared = false, info = null } = {}) {
   bridge = next;
   sharedMode = shared;
   sharedInfo = info;
+  next.on('thread.name', ({ threadId, name }) => {
+    if (bridge !== next || !threadId || !name) return;
+    const recent = recentlyCreated.get(threadId);
+    if (recent?.thread) recent.thread = { ...recent.thread, name };
+    const sharedEntry = sharedThreads.get(threadId);
+    if (sharedEntry) sharedThreads.set(threadId, { ...sharedEntry, name, title: name });
+    const localEntry = threads.get(threadId);
+    if (localEntry) threads.set(threadId, { ...localEntry, title: name });
+  });
   client.once('disconnected', () => {
     if (app !== client) return;
     const oldBridge = bridge;

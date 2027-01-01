@@ -779,7 +779,8 @@ function renderSidebar() {
 
         const main = create('div', '', 'conv-main');
         const top = create('div', '', 'conv-top');
-        top.append(create('span', t.name || t.title || t.preview || t.id, 'conv-name'));
+        const displayTitle = t.name || t.title || t.preview || t.id;
+        top.append(create('span', displayTitle, 'conv-name'));
 
         const slot = create('span', '', 'conv-status-slot');
         if (ind === 'waiting') slot.append(create('span', '', 'conv-wait-dot'));
@@ -794,7 +795,7 @@ function renderSidebar() {
         const foot = create('div', '', 'conv-foot');
         if (ind === 'waiting') foot.append(create('span', '等待审批', 'conv-wait-label'));
         else if (ind === 'running') foot.append(create('span', 'Working', 'conv-run-label'));
-        const previewText = t.preview && t.preview !== (t.name || t.title) ? t.preview : '';
+        const previewText = t.preview && t.preview !== displayTitle ? t.preview : '';
         if (previewText) foot.append(create('span', previewText, 'conv-foot-text'));
         if (foot.childElementCount) main.append(foot);
 
@@ -3128,6 +3129,12 @@ function updateBackgroundThread(e) {
   }
   else if (e.type === 'turn.completed') rec.status = { type: 'idle' };
   else if (e.type === 'thread.status' && e.status) rec.status = e.status;
+  else if (e.type === 'thread.name' && e.name) {
+    rec.name = e.name;
+    rec.title = e.name;
+    const opt = [...$('threads').options].find((o) => o.value === e.threadId);
+    if (opt) opt.textContent = e.name;
+  }
   else return;
   controls();
 }
@@ -3177,6 +3184,19 @@ function update(e) {
     case 'thread.settings':
       applySyncedSettings(e);
       break;
+    case 'thread.name': {
+      if (e.name) {
+        const rec = threadRecords.find((t) => t.id === threadId);
+        if (rec) {
+          rec.name = e.name;
+          rec.title = e.name;
+        }
+        const opt = [...$('threads').options].find((o) => o.value === threadId);
+        if (opt) opt.textContent = e.name;
+        controls();
+      }
+      break;
+    }
     case 'message.feedback': {
       const entries = { ...(feedbackByThread.get(threadId) || {}) };
       if (e.rating === 'up' || e.rating === 'down') entries[e.itemId] = e.rating;
