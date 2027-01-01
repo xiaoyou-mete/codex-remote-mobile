@@ -1,9 +1,0 @@
-{
-  "name": "codex-lan-companion-external-probe",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "check": "node --check server.mjs && node --check bridge-process.mjs && node --check test/lifecycle.test.mjs",
-    "test": "node --test test/lifecycle.test.mjs"
-  }
-}

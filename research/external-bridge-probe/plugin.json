@@ -1,8 +1,0 @@
-{
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "codex-lan-companion-external-probe",
-  "version": "0.2.0-probe",
-  "description": "Isolated external Bridge lifecycle probe",
-  "author": { "name": "Codex LAN Companion Probe" },
-  "license": "MIT"
-}

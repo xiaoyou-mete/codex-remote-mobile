@@ -1,8 +1,0 @@
-{
-  "name": "codex-native-api-lab",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "ws": "8.23.4"
-  }
-}

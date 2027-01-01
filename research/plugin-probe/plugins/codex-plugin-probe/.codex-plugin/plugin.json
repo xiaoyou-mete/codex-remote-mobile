@@ -1,7 +1,0 @@
-{
-  "name": "codex-plugin-probe",
-  "version": "0.0.1",
-  "description": "Harmless local MCP lifecycle probe.",
-  "mcpServers": "./.mcp.json",
-  "hooks": "./hooks/hooks.json"
-}
