@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /Users/apple/.nvm/versions/node/v26.14.0/bin/node "$@"

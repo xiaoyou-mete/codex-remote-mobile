@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/apple/.nvm/versions/node/v26.14.0/bin/node ${PLUGIN_ROOT}/hooks/session-start.mjs",
+            "statusMessage": "Recording isolated plugin startup probe",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

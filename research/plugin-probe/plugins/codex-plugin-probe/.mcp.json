@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "bridge_probe": {
+      "type": "stdio",
+      "command": "/Users/apple/.nvm/versions/node/v26.14.0/bin/node",
+      "args": ["./server.mjs"],
+      "cwd": ".",
+      "enabled": true,
+      "startup_timeout_sec": 5,
+      "tool_timeout_sec": 10,
+      "env": {
+        "CODEX_PLUGIN_PROBE_LOG": "/private/tmp/codex-plugin-probe-events.ndjson"
+      }
+    }
+  }
+}

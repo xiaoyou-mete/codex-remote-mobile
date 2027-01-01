@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "sidecar_probe": {
+      "type": "stdio",
+      "command": "./scripts/node",
+      "args": ["${PLUGIN_ROOT}/server.mjs"],
+      "cwd": "${PLUGIN_ROOT}",
+      "env": {
+        "CODEX_SIDECAR_PROBE_LOG": "/private/tmp/codex-plugin-sidecar-events.ndjson"
+      }
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "codex-lan-companion-plugin",
+  "version": "0.3.22",
+  "private": true,
+  "type": "module",
+  "description": "Codex plugin that pairs a phone on the local network with phone tasks.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/build.mjs && for f in plugins/codex-lan-companion/*.mjs plugins/codex-lan-companion/lib/*.mjs plugins/codex-lan-companion/desktop/*.mjs scripts/*.mjs test/*.mjs; do node --check \"$f\" || exit 1; done",
+    "test": "node scripts/build.mjs && node --test test/*.test.mjs",
+    "browser": "node test/browser.mjs",
+    "desktop:install": "node plugins/codex-lan-companion/desktop/install.mjs install",
+    "desktop:status": "node plugins/codex-lan-companion/desktop/install.mjs status",
+    "desktop:uninstall": "node plugins/codex-lan-companion/desktop/install.mjs uninstall"
+  }
+}

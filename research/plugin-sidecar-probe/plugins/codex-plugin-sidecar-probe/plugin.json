@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "codex-plugin-sidecar-probe",
+  "version": "0.0.1",
+  "description": "Isolated plugin-managed sidecar lifecycle probe."
+}

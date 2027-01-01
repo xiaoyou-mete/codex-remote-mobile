@@ -1,0 +1,19 @@
+# macOS
+.DS_Store
+
+# Dependencies
+node_modules/
+
+# Build & app bundles
+.build/
+*.app/
+
+# Logs & temp files
+*.log
+tmp/
+.env
+.env.*
+
+# Handover docs
+HANDOVER.md
+

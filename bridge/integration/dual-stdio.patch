@@ -1,0 +1,40 @@
+--- a/app-server/src/lib.rs
++++ b/app-server/src/lib.rs
+@@ -872,6 +872,37 @@
+             )
+             .await?;
+             transport_accept_handles.push(handle);
++
++            // Test build only. A separate connection has its own IDs and writer.
++            // Never change the stdio/session lifetime or require a live Bridge.
++            #[cfg(target_os = "macos")]
++            if std::env::var("CODEX_BRIDGE_TEST_DUAL").as_deref() == Ok("1") {
++                use std::os::unix::fs::MetadataExt;
++                let root = codex_home.as_path();
++                let allowed = root.parent() == Some(std::path::Path::new("/private/tmp"))
++                    && root.file_name().and_then(|n| n.to_str())
++                        .and_then(|n| n.strip_prefix("codex-lan-probe-"))
++                        .is_some_and(|n| n.len() == 6 && n.bytes().all(|c| c.is_ascii_alphanumeric()))
++                    && root.symlink_metadata().is_ok_and(|s| {
++                        s.is_dir() && s.mode() & 0o777 == 0o700
++                            && s.uid() == unsafe { libc::geteuid() }
++                    });
++                if allowed {
++                    let side = codex_home.join(format!("side-{}.sock", std::process::id()));
++                    match start_control_socket_acceptor(
++                        side,
++                        transport_event_tx.clone(),
++                        transport_shutdown_token.clone(),
++                        DaemonShutdownAccess::Disabled,
++                        websocket_compression,
++                    )
++                    .await
++                    {
++                        Ok(listener) => transport_accept_handles.push(listener),
++                        Err(err) => warn!("optional test API unavailable: {err}"),
++                    }
++                }
++            }
+         }
+         AppServerTransport::UnixSocket { socket_path } => {
+             let accept_handle = start_control_socket_acceptor(

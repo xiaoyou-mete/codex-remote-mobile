@@ -1,0 +1,858 @@
+<!doctype html>
+<html lang="zh-CN" data-view="__VIEW__">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Codex 局域网伴侣</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: light-dark(#f7f8fa, #141518);
+        --card: light-dark(#ffffff, #1d1f24);
+        --soft: light-dark(#f1f3f6, #272a30);
+        --fg: light-dark(#18191c, #f2f3f5);
+        --fg-2: light-dark(#4e535d, #b8bec8);
+        --muted: light-dark(#767c87, #8b919d);
+        --line: light-dark(#e5e7ec, #2e323b);
+        --accent: light-dark(#1a73e8, #7ab2ff);
+        --accent-soft: light-dark(rgba(26, 115, 232, 0.1), rgba(122, 178, 255, 0.14));
+        --ok: light-dark(#188038, #4ade80);
+        --ok-soft: light-dark(rgba(24, 128, 56, 0.1), rgba(74, 222, 128, 0.14));
+        --warn: light-dark(#b45309, #fbbf24);
+        --danger: light-dark(#d93025, #f87171);
+        --shadow: light-dark(0 2px 12px rgba(15, 23, 42, 0.06), 0 4px 20px rgba(0, 0, 0, 0.32));
+        --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 12px;
+        font: 13px/1.45 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Segoe UI', sans-serif;
+        color: var(--fg);
+        background: var(--bg);
+        -webkit-font-smoothing: antialiased;
+      }
+      h1, h2, p { margin: 0; }
+      [hidden] { display: none !important; }
+
+      /* Compact Header */
+      .topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      .brand-mark {
+        width: 26px;
+        height: 26px;
+        border-radius: 8px;
+        background: var(--fg);
+        color: var(--bg);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+      }
+      .brand-mark svg {
+        width: 14px;
+        height: 14px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .brand-stack {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        flex-wrap: wrap;
+        min-width: 0;
+      }
+      .brand-stack h1 {
+        font-size: 14px;
+        font-weight: 650;
+        letter-spacing: -0.01em;
+        line-height: 1.2;
+      }
+      .status-row {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        flex-wrap: wrap;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 11px;
+        font-weight: 500;
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: var(--soft);
+        color: var(--muted);
+      }
+      .pill::before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      .pill.on {
+        background: var(--ok-soft);
+        color: var(--ok);
+      }
+      .top-actions {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        flex: none;
+      }
+
+      /* Buttons */
+      button {
+        font: inherit;
+        font-size: 12px;
+        font-weight: 500;
+        padding: 5px 11px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        background: var(--card);
+        color: var(--fg);
+        cursor: pointer;
+        transition: background 0.14s, border-color 0.14s, opacity 0.14s;
+      }
+      button:hover:not(:disabled) {
+        background: var(--soft);
+      }
+      button.primary {
+        background: var(--fg);
+        color: var(--bg);
+        border-color: transparent;
+      }
+      button.primary:hover:not(:disabled) {
+        opacity: 0.88;
+      }
+      button.ghost {
+        background: transparent;
+        color: var(--fg-2);
+        padding: 4px 9px;
+      }
+      button.danger {
+        color: var(--danger);
+        border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+        background: transparent;
+        padding: 4px 9px;
+      }
+      button.danger:hover:not(:disabled) {
+        background: color-mix(in srgb, var(--danger) 10%, transparent);
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+
+      /* Compact Cards */
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 12px 14px;
+        margin-bottom: 10px;
+        box-shadow: var(--shadow);
+      }
+      .section-title {
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--muted);
+        letter-spacing: 0.02em;
+        margin: 10px 0 6px 2px;
+      }
+
+      /* Compact Horizontal Two-Column Pairing Card */
+      .pair-layout {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        text-align: left;
+      }
+      .qr-col {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 5px;
+        flex: none;
+      }
+      .qr-frame {
+        position: relative;
+        width: 136px;
+        height: 136px;
+        padding: 7px;
+        border-radius: 12px;
+        background: #ffffff;
+        border: 1px solid var(--line);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .qr-frame svg {
+        width: 100%;
+        height: 100%;
+        shape-rendering: crispEdges;
+        display: block;
+      }
+      .qr-expired-mask {
+        position: absolute;
+        inset: 0;
+        border-radius: 12px;
+        background: rgba(24, 25, 28, 0.84);
+        color: #ffffff;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        font-size: 11.5px;
+      }
+      .info-col {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .pair-sub {
+        font-size: 12px;
+        color: var(--fg-2);
+        line-height: 1.4;
+      }
+      .code-panel {
+        width: 100%;
+        padding: 8px 11px;
+        border-radius: 10px;
+        background: var(--soft);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .code-label {
+        font-size: 11.5px;
+        color: var(--muted);
+        line-height: 1.25;
+      }
+      .pair-code {
+        font: 700 21px/1.1 var(--mono);
+        letter-spacing: 0.18em;
+        color: var(--fg);
+        user-select: all;
+      }
+      .countdown-row {
+        font-size: 11px;
+        color: var(--muted);
+        text-align: center;
+      }
+      .pair-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .link-meta {
+        width: 100%;
+        padding-top: 7px;
+        border-top: 1px solid var(--line);
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .origin-url {
+        font-family: var(--mono);
+        font-size: 11.5px;
+        color: var(--fg-2);
+        word-break: break-all;
+        user-select: all;
+      }
+      .inactive-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      @media (max-width: 340px) {
+        .pair-layout {
+          flex-direction: column;
+          align-items: stretch;
+        }
+        .qr-col {
+          align-items: center;
+        }
+      }
+      .link {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+      }
+
+      /* Devices & Tasks */
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .list-card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: var(--shadow);
+      }
+      .list-card li {
+        padding: 8px 12px;
+        border-top: 1px solid var(--line);
+      }
+      .list-card li:first-child {
+        border-top: 0;
+      }
+      .item-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .item-main {
+        min-width: 0;
+        flex: 1;
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .item-title {
+        font-weight: 600;
+        font-size: 13px;
+        overflow-wrap: anywhere;
+      }
+      .item-sub {
+        font-size: 11.5px;
+        color: var(--muted);
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+      .grow {
+        flex: 1 1 140px;
+      }
+      input {
+        font: inherit;
+        font-size: 13px;
+        padding: 7px 11px;
+        border-radius: 10px;
+        border: 1px solid var(--line);
+        color: var(--fg);
+        background: var(--soft);
+        outline: none;
+        min-width: 0;
+      }
+      input:focus {
+        border-color: var(--accent);
+        background: var(--card);
+      }
+      .muted {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .warn {
+        color: var(--warn);
+      }
+      .setup-card {
+        border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
+      }
+      .setup-list li {
+        padding: 4px 0;
+        font-size: 12px;
+        color: var(--fg-2);
+      }
+      #notice {
+        color: var(--danger);
+        font-size: 12px;
+        margin-top: 8px;
+        min-height: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path d="m4 5 7 7-7 7m9-1h7" />
+          </svg>
+        </span>
+        <div class="brand-stack">
+          <h1>Codex 局域网伴侣</h1>
+          <div class="status-row">
+            <span id="state" class="pill">启动中…</span>
+            <span id="bridge-state" class="pill" hidden>Bridge</span>
+          </div>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="bridge-restart" class="ghost" hidden>重启</button>
+        <button id="bridge-exit" class="danger" hidden>退出</button>
+      </div>
+    </header>
+
+    <main id="panel" hidden>
+      <!-- Stopped / Starting Placeholder (shown only when gateway is not running yet) -->
+      <section id="inactive-card" class="card" hidden>
+        <div class="inactive-row">
+          <p id="inactive-text" class="pair-sub">正在自动启动局域网手机访问…</p>
+          <button id="retry-start" class="primary" hidden>重新启动</button>
+        </div>
+      </section>
+
+      <!-- Compact Horizontal Two-Column Pairing Card (no manual toggle or generate step) -->
+      <section id="pairing" class="card" hidden>
+        <div class="pair-layout">
+          <div class="qr-col">
+            <div class="qr-frame">
+              <svg id="qr-svg" role="img" aria-label="配对二维码"></svg>
+              <div id="qr-expired" class="qr-expired-mask" hidden>
+                <span>二维码已过期</span>
+                <button id="qr-refresh-inline" type="button" class="primary">刷新</button>
+              </div>
+            </div>
+            <div class="countdown-row">
+              <span id="countdown"></span>
+            </div>
+          </div>
+
+          <div class="info-col">
+            <p class="pair-sub">手机扫码即连，也可输入下方 6 位配对码。</p>
+
+            <div class="code-panel">
+              <div>
+                <div class="code-label">6 位配对码</div>
+                <div id="code-countdown" class="muted"></div>
+              </div>
+              <span id="pair-code" class="pair-code" aria-label="六位配对码"></span>
+            </div>
+
+            <div class="pair-actions">
+              <button id="copy" type="button" class="primary">复制配对链接</button>
+              <button id="pair" type="button">刷新二维码</button>
+            </div>
+
+            <div class="link-meta">
+              <span id="origin-url" class="origin-url"></span>
+              <span id="app-mode"></span>
+              <span id="lan-hint" class="warn"></span>
+            </div>
+          </div>
+
+          <span id="link" class="link"></span>
+        </div>
+      </section>
+
+      <!-- Paired Devices -->
+      <section id="devices-section" hidden>
+        <h2 class="section-title">已配对设备</h2>
+        <ul id="devices" class="list-card"></ul>
+      </section>
+
+      <!-- Thread View Tasks (only shown in thread panel entrypoint) -->
+      <section id="tasks" hidden>
+        <h2 class="section-title">手机任务</h2>
+        <div class="card">
+          <div class="row">
+            <input id="title" class="grow" maxlength="60" placeholder="输入任务名称，例如：整理项目文档" aria-label="任务名称" />
+            <button id="create" class="primary">新建任务</button>
+          </div>
+          <p id="cwd-hint" class="muted" style="margin-top: 8px"></p>
+        </div>
+        <ul id="task-list" class="list-card"></ul>
+      </section>
+
+      <!-- Config Warnings (hidden when healthy) -->
+      <section id="setup" class="card setup-card" hidden>
+        <h2 class="section-title" style="margin-top: 0">配置提示</h2>
+        <p id="config-path" class="muted" style="margin-bottom: 6px"></p>
+        <ul id="config-list" class="setup-list"></ul>
+      </section>
+    </main>
+
+    <div id="notice" role="alert"></div>
+
+    <script>
+      <!--__QRCODE__-->
+    </script>
+    <script type="module">
+      // MCP Apps standard bridge: JSON-RPC over postMessage. No CDN, no SDK.
+      const VIEW = document.documentElement.dataset.view;
+      const $ = (id) => document.getElementById(id);
+      let rpcId = 0;
+      const waiting = new Map();
+      const notify = (method, params) => window.parent.postMessage({ jsonrpc: '2.0', method, params }, '*');
+      const request = (method, params) =>
+        new Promise((resolve, reject) => {
+          const id = ++rpcId;
+          const timer = setTimeout(() => {
+            waiting.delete(id);
+            reject(Error('面板请求超时，请重试。'));
+          }, 25000);
+          waiting.set(id, { resolve, reject, timer });
+          window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
+        });
+      window.addEventListener(
+        'message',
+        (event) => {
+          if (event.source !== window.parent) return;
+          const message = event.data;
+          if (!message || message.jsonrpc !== '2.0' || typeof message.id !== 'number') return;
+          const job = waiting.get(message.id);
+          if (!job) return;
+          waiting.delete(message.id);
+          clearTimeout(job.timer);
+          if (message.error) job.reject(Error(message.error.message || '面板请求被拒绝'));
+          else job.resolve(message.result);
+        },
+        false,
+      );
+
+      const labels = { active: '运行中', idle: '空闲', notLoaded: '未加载' };
+      const messages = {
+        CODEX_NOT_FOUND: '未找到 Codex CLI，请在配置文件中设置 "codex" 路径。',
+        CWD_NOT_CONFIGURED: '请在配置文件中设置 "cwd" 工作目录。',
+        LAN_REQUIRES_TLS: '局域网访问需要证书，或设置 "allowHttp": true。',
+        PORT_IN_USE: '端口被占用，请在配置文件中更换 "port"。',
+        GATEWAY_OFF: '手机访问未启动，请点击重新启动。',
+        TLS_KEY_TOO_OPEN: '私钥文件权限过宽，请执行 chmod 600。',
+        BRIDGE_UNAVAILABLE: 'Bridge 无响应，请点击“重启”重试。',
+        APP_SERVER_DISCONNECTED: '桌面 Codex 连接已断开，请点击“重启”。',
+        BRIDGE_ERROR: 'Bridge 操作失败，请重试。',
+      };
+      const describe = (e) => (e.code && messages[e.code]) || e.message || '操作失败';
+      const text = (tag, value, cls) => {
+        const el = document.createElement(tag);
+        if (cls) el.className = cls;
+        el.textContent = value;
+        return el;
+      };
+      const button = (label, action, cls) => {
+        const el = text('button', label, cls);
+        el.type = 'button';
+        el.onclick = () => run(action);
+        return el;
+      };
+      async function tool(name, args = {}) {
+        const result = await request('tools/call', { name, arguments: args });
+        const data = result.structuredContent ?? {};
+        if (result.isError || data.error) throw Object.assign(Error(data.message || '操作失败'), { code: data.error });
+        return data;
+      }
+      async function run(action) {
+        try {
+          await action();
+          $('notice').textContent = '';
+        } catch (e) {
+          $('notice').textContent = describe(e);
+        }
+        await refresh();
+      }
+
+      // The pairing secret and code exist only here. The server gets digests.
+      let status = null;
+      let ticket = null;
+      let timer = null;
+      let busy = false;
+      let pairingInFlight = false;
+      const randomSecret = () => {
+        const bytes = crypto.getRandomValues(new Uint8Array(32));
+        return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      };
+      const randomCode = () =>
+        String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0');
+      async function digestOf(secret) {
+        const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
+        return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('');
+      }
+      function draw(link) {
+        const svg = $('qr-svg');
+        svg.replaceChildren();
+        const code = new window.__lanQrcode(-1, 1);
+        code.addData(link);
+        code.make();
+        const n = code.getModuleCount();
+        svg.setAttribute('viewBox', '0 0 ' + n + ' ' + n);
+        for (let r = 0; r < n; r++)
+          for (let c = 0; c < n; c++)
+            if (code.isDark(r, c)) {
+              const cell = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+              cell.setAttribute('x', c);
+              cell.setAttribute('y', r);
+              cell.setAttribute('width', 1);
+              cell.setAttribute('height', 1);
+              cell.setAttribute('fill', '#111');
+              svg.append(cell);
+            }
+      }
+      function clearTicket() {
+        clearTimeout(timer);
+        ticket = null;
+        $('pairing').hidden = true;
+      }
+      function tick() {
+        if (!ticket) return;
+        const now = Date.now();
+        const codeLeft = Math.max(0, Math.ceil((ticket.codeExpiry - now) / 1000));
+        if (!codeLeft) {
+          clearTicket();
+          if (status?.running && VIEW === 'panel') void ensureAutoPair();
+          return;
+        }
+        const qrLeft = Math.max(0, Math.ceil((ticket.expiry - now) / 1000));
+        const qrLive = qrLeft > 0;
+        $('qr-expired').hidden = qrLive;
+        $('copy').hidden = !qrLive;
+        $('countdown').textContent = qrLive ? '二维码有效期 ' + qrLeft + ' 秒' : '二维码已过期，可用配对码或点刷新';
+        $('code-countdown').textContent =
+          '剩余 ' + Math.floor(codeLeft / 60) + ':' + String(codeLeft % 60).padStart(2, '0');
+        timer = setTimeout(tick, 1000);
+      }
+      async function pair(threadId) {
+        if (!status?.running || pairingInFlight) return;
+        pairingInFlight = true;
+        try {
+          const previous = ticket;
+          const secret = randomSecret();
+          const digest = await digestOf(secret);
+          const code = randomCode();
+          const codeDigest = await digestOf(code);
+          const { expiry, codeExpiry } = await tool('lan_pairing_create', {
+            digest,
+            codeDigest,
+            ...(threadId ? { threadId } : {}),
+          });
+          if (previous) await tool('lan_pairing_cancel', { digest: previous.digest }).catch(() => {});
+          clearTicket();
+          ticket = { secret, digest, code, expiry, codeExpiry, origin: status.origin, threadId: threadId || null };
+          const link = status.origin + '/#pair=' + secret;
+          draw(link);
+          $('link').textContent = link;
+          $('pair-code').textContent = code;
+          $('pairing').hidden = false;
+          tick();
+        } finally {
+          pairingInFlight = false;
+        }
+      }
+      async function ensureAutoPair() {
+        if (!status?.running || VIEW !== 'panel') return;
+        if (ticket && ticket.origin === status.origin && ticket.codeExpiry > Date.now()) return;
+        try {
+          await pair();
+        } catch (e) {
+          $('notice').textContent = describe(e);
+        }
+      }
+      function deviceItem(d) {
+        const li = text('li', '');
+        const row = text('div', '', 'item-row');
+        const main = text('div', '', 'item-main');
+        main.append(
+          text('div', d.name, 'item-title'),
+          text('div', d.threadIds ? '仅限指定任务' : '全部手机任务', 'item-sub'),
+        );
+        const revoke = button('撤销', () => tool('lan_device_revoke', { id: d.id }), 'danger');
+        revoke.disabled = busy;
+        row.append(main, revoke);
+        li.append(row);
+        return li;
+      }
+      function taskItem(t) {
+        const li = text('li', '');
+        const top = text('div', '', 'item-row');
+        top.append(text('span', t.title || t.id, 'item-title'), text('span', labels[t.status?.type] || '未知', 'muted'));
+        li.append(top);
+        const preview = t.preview || t.name;
+        if (preview && preview !== t.title) li.append(text('div', preview, 'item-sub'));
+        const row = text('div', '', 'row');
+        row.style.marginTop = '8px';
+        if (status.running) row.append(button('在手机上继续', () => pair(t.id), 'primary'));
+        const link = 'codex://threads/' + t.id;
+        row.append(
+          button('复制会话链接', async () => {
+            try {
+              await navigator.clipboard.writeText(link);
+              $('notice').textContent = '已复制电脑端会话链接。';
+            } catch {
+              $('notice').textContent = '会话链接：' + link;
+            }
+          }),
+        );
+        li.append(row);
+        return li;
+      }
+      function render() {
+        const on = !!status.running;
+        const bridge = status.bridge || {};
+        const bridgeOn = !!bridge.running;
+
+        $('state').textContent = on
+          ? status.mode === 'lan'
+            ? '局域网在线'
+            : '仅本机在线'
+          : status.starting
+            ? '正在启动…'
+            : bridgeOn
+              ? '等待启动'
+              : '已停止';
+        $('state').classList.toggle('on', on);
+
+        $('bridge-state').hidden = !bridgeOn;
+        $('bridge-state').textContent = 'PID ' + bridge.pid;
+        $('bridge-state').classList.toggle('on', bridgeOn);
+        $('bridge-restart').hidden = !bridgeOn;
+        $('bridge-exit').hidden = !bridgeOn;
+        $('panel').hidden = false;
+
+        if (!on) {
+          clearTicket();
+          $('inactive-card').hidden = false;
+          $('inactive-text').textContent = status.starting
+            ? '正在自动启动手机访问与局域网网关…'
+            : !bridgeOn
+              ? 'Bridge 已退出，点击下方重新启动。'
+              : status.problem
+                ? '自动启动未成功：' + (messages[status.problem] || status.problem)
+                : '正在等待服务就绪…';
+          $('retry-start').hidden = !!status.starting || !!status.configError;
+        } else {
+          $('inactive-card').hidden = true;
+          $('origin-url').textContent = status.origin || '';
+          $('app-mode').textContent =
+            status.appMode === 'desktop'
+              ? '已接入桌面会话 · 手机可直接控制桌面任务'
+              : status.appMode === 'isolated'
+                ? '独立会话模式'
+                : '';
+          $('lan-hint').textContent =
+            status.mode === 'loopback'
+              ? '当前只监听本机；实体手机访问需配置局域网地址。'
+              : !status.tls
+                ? '局域网明文 HTTP · 请在可信 Wi-Fi 下使用'
+                : '';
+          if (VIEW === 'panel') void ensureAutoPair();
+        }
+
+        const devices = status.devices ?? [];
+        $('devices-section').hidden = !devices.length || VIEW !== 'panel';
+        $('devices').replaceChildren(...devices.map(deviceItem));
+
+        const tasks = status.threads ?? [];
+        $('tasks').hidden = VIEW !== 'thread';
+        $('task-list').replaceChildren(...tasks.map(taskItem));
+        $('create').disabled = !on || busy;
+        $('cwd-hint').textContent = !status.cwd ? messages.CWD_NOT_CONFIGURED : '工作目录：' + status.cwd;
+
+        const config = [];
+        if (status.configError) config.push(status.configError.message);
+        if (!status.codexFound && !status.configError) config.push(messages.CODEX_NOT_FOUND);
+        if (!status.cwd && VIEW === 'thread') config.push(messages.CWD_NOT_CONFIGURED);
+        if (status.problem && !status.configError && !on)
+          config.push('错误：' + (messages[status.problem] || status.problem));
+        $('setup').hidden = !config.length;
+        $('config-path').textContent =
+          '配置：' + (status.configError?.message.match(/\/[^\s]+\.json/)?.[0] || '~/.codex-lan/companion.json');
+        $('config-list').replaceChildren(...config.map((line) => text('li', line)));
+      }
+      async function refresh() {
+        if (document.visibilityState !== 'visible') return;
+        try {
+          status = await tool('lan_status');
+          render();
+        } catch (e) {
+          $('notice').textContent = describe(e);
+        }
+      }
+      const poll = () => {
+        clearTimeout(poll.timer);
+        poll.timer = setTimeout(async () => {
+          if (!busy) await refresh();
+          poll();
+        }, 2000);
+      };
+
+      $('bridge-restart').onclick = () =>
+        run(async () => {
+          clearTicket();
+          await tool('lan_bridge_restart');
+        });
+      $('bridge-exit').onclick = () =>
+        run(async () => {
+          clearTicket();
+          await tool('lan_bridge_exit');
+        });
+      $('retry-start').onclick = () =>
+        run(async () => {
+          if (!status?.bridge?.running) await tool('lan_bridge_restart');
+          else await tool('lan_gateway_start');
+        });
+      $('pair').onclick = () => run(() => pair(ticket?.threadId));
+      $('qr-refresh-inline').onclick = () => run(() => pair(ticket?.threadId));
+      $('copy').onclick = () =>
+        run(async () => {
+          try {
+            await navigator.clipboard.writeText($('link').textContent);
+            $('countdown').textContent = '配对链接已复制';
+          } catch {
+            $('countdown').textContent = '无法访问剪贴板，请直接扫码或输入配对码';
+          }
+        });
+      $('create').onclick = () =>
+        run(async () => {
+          const title = $('title').value.trim();
+          if (!title) return;
+          busy = true;
+          try {
+            await tool('lan_thread_create', { title });
+            $('title').value = '';
+          } finally {
+            busy = false;
+          }
+        });
+      document.addEventListener('visibilitychange', refresh);
+
+      try {
+        await request('ui/initialize', {
+          appInfo: { name: 'codex-lan-companion-panel', version: '0.2.0' },
+          appCapabilities: {},
+          protocolVersion: '2026-01-26',
+        });
+        notify('ui/notifications/initialized', {});
+        await refresh();
+        poll();
+      } catch (e) {
+        $('state').textContent = '无法连接宿主';
+        $('notice').textContent = '这个面板需要在 Codex 桌面应用中打开：' + e.message;
+      }
+    </script>
+  </body>
+</html>

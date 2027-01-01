@@ -1,0 +1,21 @@
+#!/bin/sh
+# Resolve a Node.js runtime (18 or newer) for the plugin MCP server.
+# Desktop applications inherit the launch environment rather than the shell
+# profile, so PATH may not contain Node. Set CODEX_LAN_NODE to override.
+if [ -n "$CODEX_LAN_NODE" ] && [ -x "$CODEX_LAN_NODE" ]; then
+  exec "$CODEX_LAN_NODE" "$@"
+fi
+if command -v node >/dev/null 2>&1; then
+  exec node "$@"
+fi
+# Fall back to an nvm-managed runtime owned by the current user.
+for candidate in "${HOME}/.nvm/versions/node/"*/bin/node; do
+  if [ -x "$candidate" ]; then
+    LATEST="$candidate"
+  fi
+done
+if [ -n "$LATEST" ]; then
+  exec "$LATEST" "$@"
+fi
+echo "codex-lan-companion: Node.js not found. Install Node or set CODEX_LAN_NODE." >&2
+exit 127
