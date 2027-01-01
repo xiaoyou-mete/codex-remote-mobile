@@ -10,7 +10,7 @@ import { chromium } from 'playwright-core';
 import { demo } from '../src/demo.mjs';
 import { AppServerClient } from '../src/app-server-client.mjs';
 import { DesktopSession } from '../src/desktop-session.mjs';
-import { prepareCleanup, testProcesses } from '../../research/desktop-lab.mjs';
+import { prepareCleanup, testProcesses } from './desktop-lab.mjs';
 
 const desktop = process.argv.includes('--desktop');
 const diagnose = desktop && process.argv.includes('--diagnose');

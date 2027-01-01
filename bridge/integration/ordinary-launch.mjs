@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { demo } from '../src/demo.mjs';
 import { DesktopSession } from '../src/desktop-session.mjs';
 import { DesktopReader } from '../src/desktop-reader.mjs';
-import { prepareCleanup, testProcesses } from '../../research/desktop-lab.mjs';
+import { prepareCleanup, testProcesses } from './desktop-lab.mjs';
 
 const lab = await demo({ modelOnly: true });
 const profile = lab.dir + '/profile';

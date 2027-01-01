@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
-import { prepareCleanup, testProcesses } from '../../research/desktop-lab.mjs';
+import { prepareCleanup, testProcesses } from './desktop-lab.mjs';
 import { demo } from '../src/demo.mjs';
 import { chromium } from 'playwright-core';
 

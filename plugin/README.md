@@ -1,6 +1,6 @@
 # Codex LAN Companion 插件
 
-[返回项目说明](../README.md) · [插件与开源方案对照](../research/plugin-and-open-source-review.md)
+[返回项目说明](../README.md)
 
 这是一个安装到 Codex 的本地 MCP 扩展，提供全局侧栏和会话面板。Bridge 默认优先接入桌面应用正在使用的 App Server，拿不到桌面转发连接时回退到插件自有 App Server。手机网关和 App Server 托管在独立的外挂 Bridge 进程里，由插件 MCP 进程通过本机 IPC 控制和持有心跳租约。
 
@@ -84,7 +84,7 @@ Windows 建议使用 `.zip`。macOS 和 Linux 可以使用任意一种压缩包�
 
 4. 修改插件文件后，需要重新安装或刷新本地插件并重启桌面应用。如果修改了 `ui/panel.html`，请同时提高 `plugin.json` 的版本号（当前 `0.3.23`），否则真实桌面可能继续使用宿主按版本缓存的旧面板资源。真实配置文件默认是 `~/.codex-lan/companion.json`。
 
-MCP 进程由 Codex 在创建或恢复会话时按需启动，不会随应用图标点击立即运行。这一点已在[本机探针](../research/plugin-and-open-source-review.md)中确认。
+MCP 进程由 Codex 在创建或恢复会话时按需启动，不会随应用图标点击立即运行；这一行为已由本项目的生命周期测试覆盖。
 
 ## 配置
 

@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { demo } from '../src/demo.mjs';
 import { DesktopSession } from '../src/desktop-session.mjs';
 import { promisify } from 'node:util';
-import { createDesktopLab, prepareCleanup } from '../../research/desktop-lab.mjs';
+import { createDesktopLab, prepareCleanup } from './desktop-lab.mjs';
 
 const daemon = process.argv.includes('--daemon');
 const snapshots = [];

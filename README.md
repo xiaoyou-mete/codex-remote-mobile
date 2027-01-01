@@ -4,7 +4,7 @@
 
 当前落地方案是 `plugin/` 中的 **Codex LAN Companion**。插件按需启动本机 MCP Server，MCP Server 监管独立的 LAN Bridge。Bridge 负责手机网关、配对状态和 Codex App Server 连接。手机页面与 Bridge 通过同源 HTTP(S)、SSE 和受限的 POST 接口通信。
 
-`bridge/` 保存可独立运行的 Bridge 实现和演示入口，也作为插件构建时同步的共享代码。 `research/` 保存协议探针和历史验证记录，日常安装以插件文档为准。
+`bridge/` 保存可独立运行的 Bridge 实现和演示入口，也作为插件构建时同步的共享代码。日常安装以插件文档为准，集成测试位于 `bridge/integration/`。
 
 ## 当前功能
 
@@ -178,5 +178,4 @@ npm run check:windows
 - [插件安装、配置和复验](plugin/README.md)
 - [独立 Bridge 演示和手机 API](bridge/README.md)
 - [macOS 桌面转发器实现](plugin/plugins/codex-lan-companion/desktop/install.mjs)
-- [插件与开源方案对照](research/plugin-and-open-source-review.md)
-- [历史协议和启动实验](research/)
+- [Bridge 集成测试](bridge/integration/)

@@ -5,7 +5,7 @@ import { mkdirSync,existsSync,statSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { demo } from '../src/demo.mjs';
 import { AppServerClient } from '../src/app-server-client.mjs';
-import { prepareCleanup,testProcesses } from '../../research/desktop-lab.mjs';
+import { prepareCleanup,testProcesses } from './desktop-lab.mjs';
 const app='/Applications/ChatGPT.app',bin=app+'/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex';
 const lab=await demo({modelOnly:true}),root=lab.dir;
 assert(/^\/private\/tmp\/codex-lan-probe-[a-zA-Z0-9]{6}$/.test(root));
