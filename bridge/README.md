@@ -1,6 +1,8 @@
 # Codex Bridge 和手机网关
 
-手机浏览器通过 HTTPS 接收事件和提交操作。Mac 上的 Bridge 用一条 Unix WebSocket 连接任务所在的 Codex App Server。刷新网页不会另起 Codex 进程。网关不读取 Codex 的会话文件、数据库或登录凭据。
+> 当前主安装路径是 [Codex LAN Companion 插件](../plugin/README.md)。本目录提供独立 Bridge 演示、网关 API 和插件构建所需的共享代码。需要在 Codex 桌面中接入已有会话时，请优先使用插件及其 macOS 桌面转发器。
+
+手机浏览器通过 HTTPS 接收事件和提交操作。Mac 上的 Bridge 用一条 Unix WebSocket 连接任务所在的 Codex App Server。刷新网页不会另起 Codex 进程。实时任务和审批通过 App Server 协议传输，不依赖解析会话数据库或登录凭据。
 
 [查看手机界面](preview.png) · [原生桌面接入记录](../research/desktop-attach.md) · [端到端测试](integration/real.test.mjs)
 
@@ -10,7 +12,7 @@
 
 助手检测到 Codex 后会自动建立独立只读连接，等你选定会话才开启网关。原生桌面与该连接相互独立。见[普通启动、断线恢复与转发器崩溃测试](../research/launch-recovery.md)。
 
-打开 [Codex Bridge.app](Codex%20Bridge.app) 即可启动本机菜单栏助手，首次构建可执行 `npm run bundle:mac`。使用 [Mac 助手说明](macos/README.md)配置局域网访问、选择会话和启用排队追问。日常桌面支持进度快照。下文的实时事件和审批需要任务所属的共享 App Server，演示会自动创建一个。
+运行 `npm run bundle:mac` 生成并打开 Codex Bridge.app 即可启动本机菜单栏助手。使用 [Mac 助手说明](macos/README.md)配置局域网访问、选择会话和启用排队追问。日常桌面支持进度快照。下文的实时事件和审批需要任务所属的共享 App Server，演示会自动创建一个。
 
 **[原生 stdio 接入新实验](../research/stdio-bridge.md)** 在隔离原生副本中，Bridge 与桌面共用同一条 App Server 协议连接。手机尺寸浏览器已验证流式追问和取消待审批。桌面工具列表前后均为 47 个，实际回读了测试会话状态。此实验需要在副本启动时接入，未部署到日常进程。
 

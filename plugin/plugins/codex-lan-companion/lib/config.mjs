@@ -1,6 +1,6 @@
 import { accessSync, constants, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
 
 const isRecord = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const absolute = (v) => (typeof v === 'string' && isAbsolute(v) ? v : undefined);
@@ -81,7 +81,10 @@ export function resolveCodex(config, { env = process.env, platform = process.pla
   const candidates = [];
   if (config.codex) candidates.push(config.codex);
   else {
-    for (const dir of (env.PATH || '').split(':')) if (dir) candidates.push(join(dir, 'codex'));
+    const names = platform === 'win32' ? ['codex.exe', 'codex.cmd', 'codex'] : ['codex'];
+    for (const dir of (env.PATH || '').split(platform === 'win32' ? ';' : delimiter)) {
+      for (const name of names) if (dir) candidates.push(join(dir, name));
+    }
     if (platform === 'darwin')
       candidates.push('/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex');
   }
@@ -104,7 +107,8 @@ export function readTls({ cert, key }) {
   } catch {
     throw Object.assign(new Error(`Cannot read TLS key: ${key}`), { code: 'TLS_UNREADABLE' });
   }
-  if (stat.uid !== process.getuid() || (stat.mode & 0o077) !== 0)
+  const uid = typeof process.getuid === 'function' ? process.getuid() : null;
+  if (process.platform !== 'win32' && (stat.uid !== uid || (stat.mode & 0o077) !== 0))
     throw Object.assign(new Error('TLS key must be owned by you and have mode 0600'), {
       code: 'TLS_KEY_TOO_OPEN',
     });

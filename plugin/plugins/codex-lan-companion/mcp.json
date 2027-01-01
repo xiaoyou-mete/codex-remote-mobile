@@ -3,7 +3,7 @@
   "mcpServers": {
     "codex_lan_companion": {
       "type": "stdio",
-      "command": "./scripts/node",
+      "command": "node",
       "args": ["${PLUGIN_ROOT}/server.mjs"],
       "cwd": "${PLUGIN_ROOT}"
     }

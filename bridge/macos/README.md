@@ -1,5 +1,7 @@
 # Mac 菜单栏助手
 
+[当前主路径](../../plugin/README.md)使用 Codex LAN Companion 插件和 macOS 桌面转发器。本文档描述独立菜单栏助手，适合只读快照和隔离实验，不是当前桌面共享安装流程。
+
 [返回手机网关](../README.md) · [原生接入实验](../../research/desktop-attach.md)
 
 ## 启动方式

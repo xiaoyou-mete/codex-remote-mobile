@@ -6,6 +6,9 @@
   "description": "Codex plugin that pairs a phone on the local network with phone tasks.",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "install:local": "node scripts/install-local.mjs",
+    "install:package": "node scripts/install-local.mjs --skip-build",
+    "check:windows": "node scripts/windows-check.mjs",
     "check": "node scripts/build.mjs && for f in plugins/codex-lan-companion/*.mjs plugins/codex-lan-companion/lib/*.mjs plugins/codex-lan-companion/desktop/*.mjs scripts/*.mjs test/*.mjs; do node --check \"$f\" || exit 1; done",
     "test": "node scripts/build.mjs && node --test test/*.test.mjs",
     "browser": "node test/browser.mjs",

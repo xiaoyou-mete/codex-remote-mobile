@@ -38,7 +38,8 @@ export class StdioAppServer extends EventEmitter {
 
   async connect() {
     if (this.child) throw new Error('Connection already in progress');
-    const child = spawn(this.command, this.args, { env: this.env, stdio: ['pipe', 'pipe', 'ignore'] });
+    const shell = process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(this.command);
+    const child = spawn(this.command, this.args, { env: this.env, shell, stdio: ['pipe', 'pipe', 'ignore'] });
     this.child = child;
     this.#input = child.stdin;
     child.stdout.setEncoding('utf8');

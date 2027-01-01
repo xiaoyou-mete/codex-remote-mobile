@@ -1,5 +1,5 @@
 #!/bin/sh
-# Resolve a Node.js runtime (18 or newer) for the plugin MCP server.
+# Resolve a Node.js runtime (18 or newer) for command-line use.
 # Desktop applications inherit the launch environment rather than the shell
 # profile, so PATH may not contain Node. Set CODEX_LAN_NODE to override.
 if [ -n "$CODEX_LAN_NODE" ] && [ -x "$CODEX_LAN_NODE" ]; then
