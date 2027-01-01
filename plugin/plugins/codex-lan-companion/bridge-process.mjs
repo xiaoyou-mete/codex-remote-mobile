@@ -117,6 +117,7 @@ const sharedRecord = (thread) => ({
   status: thread.status || { type: 'notLoaded' },
   ...(thread.cwd ? { cwd: thread.cwd } : {}),
   ...(thread.updatedAt !== undefined ? { updatedAt: thread.updatedAt } : {}),
+  ...(thread.recencyAt !== undefined ? { recencyAt: thread.recencyAt } : {}),
 });
 const need = (condition, code, message) => { if (!condition) throw Object.assign(new Error(message ?? code), { code }); };
 const needGateway = () => need(gateway, 'GATEWAY_OFF', 'Phone access is off.');
@@ -152,7 +153,7 @@ async function syncSharedThreads() {
         'thread/list',
         {
           limit: 100,
-          sortKey: 'updated_at',
+          sortKey: 'recency_at',
           sortDirection: 'desc',
           // Empty array includes all model providers (omitting defaults to active provider only).
           modelProviders: [],
@@ -166,8 +167,8 @@ async function syncSharedThreads() {
         const prev = listed.get(thread.id);
         if (
           !prev ||
-          (thread.updatedAt ?? 0) > (prev.updatedAt ?? 0) ||
-          ((thread.updatedAt ?? 0) === (prev.updatedAt ?? 0) && !prev.name && thread.name)
+          (thread.recencyAt ?? thread.updatedAt ?? 0) > (prev.recencyAt ?? prev.updatedAt ?? 0) ||
+          ((thread.recencyAt ?? thread.updatedAt ?? 0) === (prev.recencyAt ?? prev.updatedAt ?? 0) && !prev.name && thread.name)
         ) {
           listed.set(thread.id, {
             ...prev,

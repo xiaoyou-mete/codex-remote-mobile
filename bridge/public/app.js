@@ -281,9 +281,17 @@ const dirnameHint = (p) => {
   if (parts.length <= 3) return parent;
   return '…/' + parts.slice(-2).join('/');
 };
+const timestampMs = (value) => {
+  if (value === null || value === undefined || value === '') return 0;
+  const numeric = Number(value);
+  if (Number.isFinite(numeric)) return numeric > 1e12 ? numeric : numeric * 1000;
+  const parsed = Date.parse(String(value));
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+const threadRecency = (thread) => timestampMs(thread?.recencyAt ?? thread?.updatedAt);
 const compactRel = (value) => {
-  if (!value) return '';
-  const ms = value > 1e12 ? value : value * 1000;
+  const ms = timestampMs(value);
+  if (!ms) return '';
   const diff = Math.max(0, Date.now() - ms);
   if (diff < 60000) return '刚刚';
   if (diff < 3600000) return Math.floor(diff / 60000) + 'm';
@@ -650,8 +658,7 @@ function groupThreads(records) {
   };
   const map = new Map();
   const ordered = [...records].sort((a, b) => {
-    const updated = (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
-    return updated || 0;
+    return threadRecency(b) - threadRecency(a);
   });
   for (const t of ordered) {
     const projectPath = projectPathFor(t);
@@ -663,7 +670,7 @@ function groupThreads(records) {
   for (const [name, list] of map) {
     const hasWaiting = list.some((t) => threadIndicator(t) === 'waiting');
     const hasRunning = list.some((t) => threadIndicator(t) === 'running');
-    const latest = list.reduce((m, t) => Math.max(m, t.updatedAt ?? 0), 0);
+    const latest = list.reduce((m, t) => Math.max(m, threadRecency(t)), 0);
     const cwd = projectPathFor(list[0]);
     groups.push({ name, cwd, items: list, hasWaiting, hasRunning, latest });
   }
@@ -739,7 +746,7 @@ function renderSidebar() {
           if (ind === 'waiting') slot.append(create('span', '', 'conv-wait-dot'));
           else if (ind === 'running') slot.append(create('span', '', 'conv-spinner'));
           else {
-            const rel = compactRel(t.updatedAt);
+            const rel = compactRel(t.recencyAt ?? t.updatedAt);
             if (rel) slot.append(create('span', rel, 'conv-time'));
           }
           top.append(slot);
@@ -3065,7 +3072,10 @@ function updateBackgroundThread(e) {
   if (e.type === 'approval.pending') rec.pendingApprovals = (rec.pendingApprovals || 0) + 1;
   else if (e.type === 'approval.resolved' || e.type === 'approval.expired')
     rec.pendingApprovals = Math.max(0, (rec.pendingApprovals || 1) - 1);
-  else if (e.type === 'turn.started') rec.status = { type: 'active' };
+  else if (e.type === 'turn.started') {
+    rec.status = { type: 'active' };
+    rec.recencyAt = e.at || Date.now();
+  }
   else if (e.type === 'turn.completed') rec.status = { type: 'idle' };
   else if (e.type === 'thread.status' && e.status) rec.status = e.status;
   else return;
@@ -3126,6 +3136,8 @@ function update(e) {
       break;
     }
     case 'turn.started': {
+      const rec = threadRecords.find((t) => t.id === threadId);
+      if (rec) rec.recencyAt = e.at || Date.now();
       turnId = e.turnId;
       latestStatus = 'active';
       const t = ensureTurn(e.turnId, { status: 'inProgress' });

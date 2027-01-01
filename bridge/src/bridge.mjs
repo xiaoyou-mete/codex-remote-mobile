@@ -158,7 +158,7 @@ async function readLatestContextUsageFromRollout(file) {
   return null;
 }
 
-const summary = ({ id, name, preview, status, cwd, model, reasoningEffort, updatedAt }) => ({
+const summary = ({ id, name, preview, status, cwd, model, reasoningEffort, updatedAt, recencyAt }) => ({
   id,
   name,
   preview: preview?.slice(0, 160),
@@ -167,6 +167,7 @@ const summary = ({ id, name, preview, status, cwd, model, reasoningEffort, updat
   ...(model ? { model } : {}),
   ...(reasoningEffort ? { reasoningEffort } : {}),
   ...(updatedAt !== undefined ? { updatedAt } : {}),
+  ...(recencyAt !== undefined ? { recencyAt } : {}),
 });
 
 const itemBasename = (p) => {
@@ -713,6 +714,7 @@ export class CodexBridge extends EventEmitter {
       ...(recordedSettings?.model ? { model: recordedSettings.model } : {}),
       ...(recordedSettings?.effort ? { reasoningEffort: recordedSettings.effort } : {}),
       updatedAt: rawThread.updatedAt ?? Math.floor(Date.now() / 1000),
+      recencyAt: rawThread.recencyAt ?? Math.floor(Date.now() / 1000),
     };
     this.#publish('thread.attached', { threadId: id, status: created.status });
     return { thread: created, settings: recordedSettings };
@@ -756,6 +758,7 @@ export class CodexBridge extends EventEmitter {
       ...(recordedSettings?.model ? { model: recordedSettings.model } : {}),
       ...(recordedSettings?.effort ? { reasoningEffort: recordedSettings.effort } : {}),
       updatedAt: rawThread.updatedAt ?? Math.floor(Date.now() / 1000),
+      recencyAt: rawThread.recencyAt ?? Math.floor(Date.now() / 1000),
     };
     this.#publish('thread.attached', { threadId: id, status: created.status });
     return { thread: created, settings: recordedSettings };
