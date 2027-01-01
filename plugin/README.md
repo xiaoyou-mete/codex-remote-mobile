@@ -82,7 +82,7 @@ Windows 建议使用 `.zip`。macOS 和 Linux 可以使用任意一种压缩包�
 
    安装或卸载后需要**完全退出并重新打开 Codex**；之后 `npm run desktop:status` 应有 `launchctlCliPath` 指向 shim、`agentInstalled: true`，打开一个会话后 `observers` 中应出现 `host: true`、`tools: 61` 左右的条目。卸载用 `npm run desktop:uninstall`，会删除 LaunchAgent 并恢复/清除 `CODEX_CLI_PATH`。修改 `observer.mjs` 或 `stdio-launch.c` 后需重新执行 `npm run desktop:install`；升级 ChatGPT 应用后 CLI 路径如变化也需重装。桌面更新可能覆盖或重置环境变量，发现面板显示“使用独立 App Server”时重跑安装并重启桌面。
 
-4. 修改插件文件后，需要重新安装或刷新本地插件并重启桌面应用。如果修改了 `ui/panel.html`，请同时提高 `plugin.json` 的版本号（当前 `0.3.22`），否则真实桌面可能继续使用宿主按版本缓存的旧面板资源。真实配置文件默认是 `~/.codex-lan/companion.json`。
+4. 修改插件文件后，需要重新安装或刷新本地插件并重启桌面应用。如果修改了 `ui/panel.html`，请同时提高 `plugin.json` 的版本号（当前 `0.3.23`），否则真实桌面可能继续使用宿主按版本缓存的旧面板资源。真实配置文件默认是 `~/.codex-lan/companion.json`。
 
 MCP 进程由 Codex 在创建或恢复会话时按需启动，不会随应用图标点击立即运行。这一点已在[本机探针](../research/plugin-and-open-source-review.md)中确认。
 

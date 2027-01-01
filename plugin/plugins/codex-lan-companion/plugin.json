@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "codex-lan-companion",
-  "version": "0.3.22",
+  "version": "0.3.23",
   "description": "Pair a phone on the local network to follow and control Codex desktop and phone sessions.",
   "author": {
     "name": "Codex LAN Companion"

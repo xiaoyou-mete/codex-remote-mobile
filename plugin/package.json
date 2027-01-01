@@ -1,6 +1,6 @@
 {
   "name": "codex-lan-companion-plugin",
-  "version": "0.3.22",
+  "version": "0.3.23",
   "private": true,
   "type": "module",
   "description": "Codex plugin that pairs a phone on the local network with phone tasks.",

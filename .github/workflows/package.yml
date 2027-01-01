@@ -39,7 +39,7 @@ jobs:
           rsync -a --exclude node_modules --exclude .git plugin/ "dist/${package_name}/"
           tar -C dist -czf "dist/${package_name}.tar.gz" "${package_name}"
           (cd dist && zip -qr "${package_name}.zip" "${package_name}")
-          sha256sum "dist/${package_name}.tar.gz" "dist/${package_name}.zip" > dist/SHA256SUMS
+          (cd dist && sha256sum "${package_name}.tar.gz" "${package_name}.zip" > SHA256SUMS)
           echo "PACKAGE_VERSION=${version}" >> "$GITHUB_ENV"
           echo "PACKAGE_NAME=${package_name}" >> "$GITHUB_ENV"
 
