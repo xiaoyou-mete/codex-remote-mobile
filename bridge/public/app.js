@@ -1588,18 +1588,23 @@ function fileView(change, { openByDefault = false, workspaceCwd = activeThreadCw
   return box;
 }
 
-function renderAggregatedChanges() {
+function collectLatestTurnChanges() {
+  // The bottom card describes the most recently completed turn. Walking every
+  // turn in the thread makes the card grow with the conversation history.
+  const latestTurn = turns.get(turnOrder.at(-1));
   const byPath = new Map();
-  for (const tid of turnOrder) {
-    const t = turns.get(tid);
-    if (!t) continue;
-    for (const iid of t.itemOrder) {
-      const data = t.items.get(iid);
+  if (latestTurn) {
+    for (const iid of latestTurn.itemOrder) {
+      const data = latestTurn.items.get(iid);
       if (data?.type !== 'fileChange' || !Array.isArray(data.changes)) continue;
       for (const c of data.changes) byPath.set(c.path + '->' + (c.movePath || ''), c);
     }
   }
-  const changes = [...byPath.values()];
+  return [...byPath.values()];
+}
+
+function renderAggregatedChanges() {
+  const changes = collectLatestTurnChanges();
   const card = $('files-changed-card');
   // Show aggregated file changes at the bottom only after the turn finishes,
   // never inline or mid-execution.

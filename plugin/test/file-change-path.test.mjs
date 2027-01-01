@@ -28,6 +28,52 @@ function loadPathHelpers() {
   );
 }
 
+function loadLatestTurnChanges() {
+  const source = readFileSync(new URL('../plugins/codex-lan-companion/public/app.js', import.meta.url), 'utf8');
+  const start = source.indexOf('function collectLatestTurnChanges()');
+  const end = source.indexOf('function renderAggregatedChanges()', start);
+  assert.ok(start >= 0 && end > start, 'latest-turn file change collector must exist in app.js');
+
+  const changes = runInNewContext(
+    `${source.slice(start, end)}
+     ({ collectLatestTurnChanges })`,
+    {
+      turns: new Map([
+        [
+          'old-turn',
+          {
+            itemOrder: ['old-file'],
+            items: new Map([
+              ['old-file', { type: 'fileChange', changes: [{ path: 'old.js', diff: '-old' }] }],
+            ]),
+          },
+        ],
+        [
+          'latest-turn',
+          {
+            itemOrder: ['latest-file', 'latest-file-update'],
+            items: new Map([
+              ['latest-file', { type: 'fileChange', changes: [{ path: 'current.js', diff: '-before' }] }],
+              [
+                'latest-file-update',
+                {
+                  type: 'fileChange',
+                  changes: [
+                    { path: 'current.js', diff: '+after' },
+                    { path: 'new.js', diff: '+new' },
+                  ],
+                },
+              ],
+            ]),
+          },
+        ],
+      ]),
+      turnOrder: ['old-turn', 'latest-turn'],
+    },
+  ).collectLatestTurnChanges();
+  return Array.from(changes, ({ path, diff }) => ({ path, diff }));
+}
+
 test('formatDisplayPath shows relative path inside workspace and full path outside workspace', () => {
   const { formatDisplayPath } = loadPathHelpers();
   const ws = '/Volumes/FanXiangS500Pro/code_project/codex-romete-mobile';
@@ -121,4 +167,16 @@ test('splitDisplayPath and appendFormattedPath separate muted directory and bold
   assert.equal(nodes[0].text, 'plugin/test/');
   assert.equal(nodes[1].className, 'file-path-name');
   assert.equal(nodes[1].text, 'video-preview.test.mjs');
+});
+
+test('file changes only aggregate the latest turn', () => {
+  const changes = loadLatestTurnChanges();
+
+  assert.deepEqual(
+    changes.map((change) => [change.path, change.diff]),
+    [
+      ['current.js', '+after'],
+      ['new.js', '+new'],
+    ],
+  );
 });
