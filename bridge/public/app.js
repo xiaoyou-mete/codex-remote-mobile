@@ -302,8 +302,9 @@ const isPro100OrHigher = (plan) => {
   return Boolean(match && Number(match[1]) >= 100);
 };
 const quotaRemaining = (window) => {
-  const used = Number(window?.usedPercent);
-  return Number.isFinite(used) ? Math.max(0, Math.round(100 - used)) : null;
+  if (window?.usedPercent == null || window.usedPercent === '') return null;
+  const used = Number(window.usedPercent);
+  return Number.isFinite(used) ? Math.min(100, Math.max(0, Math.round(100 - used))) : null;
 };
 function quotaDetailRow(label, window, unlimited = false) {
   const row = create('div', '', 'quota-detail-row');

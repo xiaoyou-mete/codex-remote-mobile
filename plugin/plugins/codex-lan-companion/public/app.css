@@ -570,9 +570,9 @@ body.unpaired #view-app {
   z-index: 41;
 }
 .quota-button {
-  width: 46px;
-  height: 46px;
-  min-width: 46px;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
   border: 1px solid var(--border-subtle);
   border-radius: 50%;
   padding: 0;
@@ -587,12 +587,10 @@ body.unpaired #view-app {
 .quota-button::before {
   content: '';
   position: absolute;
+  inset: 2px;
   border-radius: 50%;
   z-index: -1;
-  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
-}
-.quota-button::before {
-  inset: 3px;
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2.5px));
   background: conic-gradient(
     var(--primary) 0turn var(--quota-five-angle, 0turn),
     var(--border-subtle) var(--quota-five-angle, 0turn) 0.5turn,
@@ -664,9 +662,9 @@ body.unpaired #view-app {
 
 @media (max-width: 430px) {
   .quota-button {
-    width: 42px;
-    height: 42px;
-    min-width: 42px;
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
   }
   .quota-button-value {
     font-size: 7px;

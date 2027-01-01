@@ -186,6 +186,54 @@ test('account quota falls back when desktop usage is empty', () => {
   assert.equal(view.plan.type, 'plus');
 });
 
+test('account quota prefers live account/rateLimits/read snapshot over stale fallback', () => {
+  const staleFallback = {
+    planType: 'plus',
+    primary: { usedPercent: 60, windowMinutes: 300, resetsAtMs: 1798300511000 },
+    secondary: { usedPercent: 22, windowMinutes: 10080, resetsAtMs: 1798866369000 },
+  };
+  const liveRateLimits = {
+    ordinaryUsageAllowed: false,
+    rateLimits: {
+      limitId: 'codex',
+      primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1798797372 },
+      secondary: { usedPercent: 16, windowDurationMins: 10080, resetsAt: 1799384172 },
+      credits: { hasCredits: false, unlimited: false, balance: '0' },
+      planType: 'plus',
+    },
+    rateLimitsByLimitId: {
+      codex: {
+        limitId: 'codex',
+        primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1798797372 },
+        secondary: { usedPercent: 16, windowDurationMins: 10080, resetsAt: 1799384172 },
+        credits: { hasCredits: false, unlimited: false, balance: '0' },
+        planType: 'plus',
+      },
+    },
+  };
+  const view = accountView({ account: null }, staleFallback, liveRateLimits);
+  assert.equal(view.usage.primary.usedPercent, 100);
+  assert.equal(view.usage.primary.windowMinutes, 300);
+  assert.equal(view.usage.primary.resetsAtMs, 1798797372000);
+  assert.equal(view.usage.secondary.usedPercent, 16);
+  assert.equal(view.plan.type, 'plus');
+
+  const noPrimaryLive = accountView(
+    { account: null },
+    staleFallback,
+    {
+      rateLimits: {
+        limitId: 'codex',
+        primary: { usedPercent: null, windowDurationMins: null, resetsAt: null },
+        secondary: { usedPercent: 30, windowDurationMins: 10080, resetsAt: 1799384172 },
+        planType: 'pro100',
+      },
+    },
+  );
+  assert.equal(noPrimaryLive.usage.primary, null);
+  assert.equal(noPrimaryLive.usage.secondary.usedPercent, 30);
+});
+
 test('default scope is empty and file approval needs the exact change in the same turn', async () => {
   const { client, bridge } = fixture();
   const empty = new CodexBridge(client);

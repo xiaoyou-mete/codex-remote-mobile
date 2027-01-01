@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { appendFileSync, closeSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as createTLS } from 'node:https';
 import { isIPv4 } from 'node:net';
@@ -85,20 +85,32 @@ function json(res, status, value) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(value));
 }
+const finiteNumber = (value) => {
+  if (value == null || value === '') return null;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+};
+function hasUsageWindow(window) {
+  return Boolean(window && Object.values(window).some((value) => value !== null && value !== undefined));
+}
 function normalizeUsageWindow(value) {
   if (!value || typeof value !== 'object') return null;
-  const usedPercent = Number(value.used_percent ?? value.usedPercent);
-  const windowMinutes = Number(value.window_minutes ?? value.windowMinutes);
-  const resetsAt = Number(value.resets_at ?? value.resetsAt ?? value.resetsAtMs);
+  const usedPercent = finiteNumber(value.used_percent ?? value.usedPercent);
+  const windowMinutes = finiteNumber(
+    value.window_minutes ?? value.windowMinutes ?? value.windowDurationMins ?? value.window_duration_mins,
+  );
+  const resetsAt = finiteNumber(value.resets_at ?? value.resetsAt ?? value.resetsAtMs);
+  if (usedPercent == null && windowMinutes == null && resetsAt == null) return null;
   return {
-    usedPercent: Number.isFinite(usedPercent) ? usedPercent : null,
-    windowMinutes: Number.isFinite(windowMinutes) ? windowMinutes : null,
-    resetsAtMs: Number.isFinite(resetsAt) ? (resetsAt > 1e12 ? resetsAt : resetsAt * 1000) : null,
+    usedPercent,
+    windowMinutes,
+    resetsAtMs: resetsAt != null ? (resetsAt > 1e12 ? resetsAt : resetsAt * 1000) : null,
   };
 }
 function normalizeRateLimits(rateLimits, updatedAt) {
   if (!rateLimits || typeof rateLimits !== 'object') return null;
   const usage = {
+    limitId: rateLimits.limit_id || rateLimits.limitId || '',
     planType: rateLimits.plan_type || rateLimits.planType || '',
     primary: normalizeUsageWindow(rateLimits.primary),
     secondary: normalizeUsageWindow(rateLimits.secondary),
@@ -109,9 +121,32 @@ function normalizeRateLimits(rateLimits, updatedAt) {
           balance: rateLimits.credits.balance ?? null,
         }
       : null,
-    updatedAt: updatedAt || null,
+    updatedAt: updatedAt || rateLimits.updatedAt || rateLimits.updated_at || null,
   };
-  return usage.primary || usage.secondary || usage.credits || usage.planType ? usage : null;
+  return hasUsageWindow(usage.primary) || hasUsageWindow(usage.secondary) || usage.credits || usage.planType ? usage : null;
+}
+function pickRateLimitSnapshot(raw, fallbackPlanType = '') {
+  if (!raw || typeof raw !== 'object') return null;
+  const byId = raw.rateLimitsByLimitId || raw.rate_limits_by_limit_id;
+  const updatedAt = raw.updatedAt || raw.updated_at || null;
+  const candidates = [
+    byId?.codex,
+    raw.rateLimits,
+    raw.rate_limits,
+    raw.usage,
+    ...(byId && typeof byId === 'object' ? Object.values(byId) : []),
+    raw,
+  ];
+  let fallback = null;
+  for (const candidate of candidates) {
+    if (!candidate || typeof candidate !== 'object') continue;
+    const normalized = normalizeRateLimits(candidate, updatedAt);
+    if (!normalized) continue;
+    if (!normalized.planType && fallbackPlanType) normalized.planType = fallbackPlanType;
+    if (hasUsageWindow(normalized.primary) || hasUsageWindow(normalized.secondary)) return normalized;
+    if (!fallback) fallback = normalized;
+  }
+  return fallback;
 }
 function latestRolloutFile(root, depth = 0) {
   if (depth > 4 || !existsSync(root)) return null;
@@ -150,33 +185,49 @@ function readLatestRateLimitsFromRollout(file) {
   try { stat = statSync(file); } catch { return null; }
   if (!stat.size) return null;
   const bytes = Math.min(stat.size, 256 * 1024);
+  const start = Math.max(0, stat.size - bytes);
   const fd = openSync(file, 'r');
+  let fallback = null;
   try {
-    const read = readFileSync(file, { encoding: null, flag: 'r' });
-    const text = read.subarray(Math.max(0, read.length - bytes)).toString('utf8');
-    const lines = text.split(/\r?\n/);
+    const buffer = Buffer.alloc(bytes);
+    const readBytes = readSync(fd, buffer, 0, bytes, start);
+    const lines = buffer.subarray(0, readBytes).toString('utf8').split(/\r?\n/);
     for (let i = lines.length - 1; i >= 0; i -= 1) {
       try {
         const entry = JSON.parse(lines[i]);
         if (entry.type === 'event_msg' && entry.payload?.type === 'token_count') {
           const usage = normalizeRateLimits(entry.payload.rate_limits, entry.timestamp);
-          if (usage) return usage;
+          if (!usage || (!hasUsageWindow(usage.primary) && !hasUsageWindow(usage.secondary))) continue;
+          if (!usage.limitId || usage.limitId === 'codex') return usage;
+          if (!fallback) fallback = usage;
         }
       } catch {}
     }
   } finally {
     closeSync(fd);
   }
-  return null;
+  return fallback;
 }
 function readLocalRateLimits() {
   const home = process.env.CODEX_HOME || `${homedir()}/.codex`;
   const files = rolloutFiles(`${home}/sessions`).sort((a, b) => b.mtimeMs - a.mtimeMs);
-  for (const entry of files) {
-    const usage = readLatestRateLimitsFromRollout(entry.file);
-    if (usage) return usage;
+  let best = null;
+  let bestTs = -Infinity;
+  const scanLimit = Math.min(files.length, 30);
+  for (let i = 0; i < files.length; i += 1) {
+    if (i >= scanLimit && best) break;
+    const usage = readLatestRateLimitsFromRollout(files[i].file);
+    if (!usage) continue;
+    const parsedTs = Date.parse(usage.updatedAt || '');
+    const ts = Number.isFinite(parsedTs) ? parsedTs : files[i].mtimeMs;
+    const bestIsCodex = best && (!best.limitId || best.limitId === 'codex');
+    const curIsCodex = !usage.limitId || usage.limitId === 'codex';
+    if (!best || (curIsCodex && !bestIsCodex) || (curIsCodex === bestIsCodex && ts > bestTs)) {
+      best = usage;
+      bestTs = ts;
+    }
   }
-  return null;
+  return best;
 }
 function readLatestContextUsageFromRollout(file) {
   let stat;
@@ -233,36 +284,30 @@ function readDesktopShowContextWindowUsage() {
     return true;
   }
 }
-export function accountView(result, fallbackUsage = null) {
+export function accountView(result, fallbackUsage = null, rateLimitsResult = null) {
   const account = result?.account && typeof result.account === 'object' ? result.account : {};
-  const rawUsage = result?.usage || result?.rateLimits || result?.rate_limits || account.usage || account.rateLimits || account.rate_limits;
-  const normalizedUsage = rawUsage && typeof rawUsage === 'object'
+  const accountPlan = account.plan_type || account.planType || account.plan || '';
+  const liveUsage =
+    pickRateLimitSnapshot(rateLimitsResult, accountPlan) ||
+    pickRateLimitSnapshot(result, accountPlan) ||
+    pickRateLimitSnapshot(account, accountPlan);
+  const liveHasWindows = Boolean(liveUsage && (hasUsageWindow(liveUsage.primary) || hasUsageWindow(liveUsage.secondary)));
+  const usage = liveHasWindows
     ? {
-        planType: rawUsage.plan_type || rawUsage.planType || account.plan_type || account.planType || '',
-        primary: normalizeUsageWindow(rawUsage.primary),
-        secondary: normalizeUsageWindow(rawUsage.secondary),
-        credits: rawUsage.credits && typeof rawUsage.credits === 'object'
-          ? {
-              hasCredits: Boolean(rawUsage.credits.has_credits ?? rawUsage.credits.hasCredits),
-              unlimited: Boolean(rawUsage.credits.unlimited),
-              balance: rawUsage.credits.balance ?? null,
-            }
-          : null,
-        updatedAt: rawUsage.updatedAt || rawUsage.updated_at || null,
+        ...liveUsage,
+        planType: liveUsage.planType || accountPlan || fallbackUsage?.planType || '',
       }
-    : null;
-  const hasWindow = (window) => window && Object.values(window).some((value) => value !== null && value !== undefined);
-  const usage = normalizedUsage && (hasWindow(normalizedUsage.primary) || hasWindow(normalizedUsage.secondary) || normalizedUsage.credits || normalizedUsage.planType)
-    ? {
-        ...fallbackUsage,
-        ...normalizedUsage,
-        planType: normalizedUsage.planType || fallbackUsage?.planType || '',
-        primary: hasWindow(normalizedUsage.primary) ? normalizedUsage.primary : fallbackUsage?.primary || null,
-        secondary: hasWindow(normalizedUsage.secondary) ? normalizedUsage.secondary : fallbackUsage?.secondary || null,
-        credits: normalizedUsage.credits || fallbackUsage?.credits || null,
-      }
-    : fallbackUsage;
-  const plan = usage?.planType || account.plan_type || account.planType || account.plan || '';
+    : liveUsage
+      ? {
+          ...fallbackUsage,
+          ...liveUsage,
+          planType: liveUsage.planType || accountPlan || fallbackUsage?.planType || '',
+          primary: hasUsageWindow(liveUsage.primary) ? liveUsage.primary : fallbackUsage?.primary || null,
+          secondary: hasUsageWindow(liveUsage.secondary) ? liveUsage.secondary : fallbackUsage?.secondary || null,
+          credits: liveUsage.credits || fallbackUsage?.credits || null,
+        }
+      : fallbackUsage;
+  const plan = usage?.planType || accountPlan;
   const label = account.name || account.email || account.label || 'Codex';
   return {
     user: { label, email: account.email || '' },
@@ -590,10 +635,14 @@ export class MobileGateway {
     if (get && path === '/api/health') return json(res, 200, { connected: b.client.initialized });
     if (!b.client.initialized) fault(503, 'DISCONNECTED');
     if (get && path === '/api/account') {
-      const fallbackUsage = readLocalRateLimits();
       let result = null;
-      try { result = await b.client.request('account/read', { refreshToken: false }, { timeoutMs: 3000 }); } catch {}
-      return json(res, 200, accountView(result, fallbackUsage));
+      let rateLimitsResult = null;
+      await Promise.all([
+        b.client.request('account/read', { refreshToken: false }, { timeoutMs: 3000 }).then((r) => { result = r; }).catch(() => {}),
+        b.client.request('account/rateLimits/read', {}, { timeoutMs: 3000 }).then((r) => { rateLimitsResult = r; }).catch(() => {}),
+      ]);
+      const fallbackUsage = pickRateLimitSnapshot(rateLimitsResult) ? null : readLocalRateLimits();
+      return json(res, 200, accountView(result, fallbackUsage, rateLimitsResult));
     }
     if (get && path === '/api/preferences') {
       return json(res, 200, { showContextWindowUsage: readDesktopShowContextWindowUsage() });
