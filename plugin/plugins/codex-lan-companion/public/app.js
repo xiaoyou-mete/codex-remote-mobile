@@ -1,5 +1,6 @@
 const $ = (id) => document.getElementById(id);
 const THEME_KEY = 'codex_lan_theme';
+const COLLAPSED_GROUPS_KEY = 'codex_lan_collapsed_groups';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const MAX_UPLOAD_IMAGES = 4;
 
@@ -501,6 +502,20 @@ function toggleTheme() {
 }
 applyTheme(localStorage.getItem(THEME_KEY) || 'auto');
 
+function loadCollapsedGroups() {
+  try {
+    const value = JSON.parse(localStorage.getItem(COLLAPSED_GROUPS_KEY) || '[]');
+    return new Set(Array.isArray(value) ? value.filter((name) => typeof name === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+function saveCollapsedGroups(groups) {
+  try {
+    localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify([...groups]));
+  } catch {}
+}
+
 /* ---- App State ---- */
 let snapshotOnly = false,
   readOnly = false,
@@ -512,7 +527,7 @@ let source,
   sendMode = 'queue',
   sidebarFilter = 'all',
   sidebarSearch = '',
-  collapsedGroups = new Set(),
+  collapsedGroups = loadCollapsedGroups(),
   threadId,
   currentThreadCwd = '',
   turnId,
@@ -699,19 +714,22 @@ function renderSidebar() {
   const groups = groupThreads(filtered);
   const filtering = Boolean(q || sidebarFilter !== 'all');
   root.replaceChildren(
-    ...groups.map((grp) => {
+    ...groups.map((grp, groupIndex) => {
       const collapsed = !filtering && collapsedGroups.has(grp.name);
+      const listId = 'workspace-group-list-' + groupIndex;
       const sec = create('section', '', 'ws-group' + (collapsed ? ' collapsed' : ''));
       const headRow = create('div', '', 'ws-group-head-row');
       const head = create('button', '', 'ws-group-head');
       head.type = 'button';
       head.setAttribute('aria-expanded', String(!collapsed));
+      head.setAttribute('aria-controls', listId);
       const chev = create('span', '', 'ws-group-chevron');
       chev.append(svgChevron().firstElementChild);
       head.append(chev, create('span', grp.name, 'ws-group-name'), create('span', String(grp.items.length), 'ws-group-count'));
       head.onclick = () => {
         if (collapsedGroups.has(grp.name)) collapsedGroups.delete(grp.name);
         else collapsedGroups.add(grp.name);
+        saveCollapsedGroups(collapsedGroups);
         renderSidebar();
       };
       headRow.append(head);
@@ -729,46 +747,46 @@ function renderSidebar() {
       }
       sec.append(headRow);
 
-      if (!collapsed) {
-        const listEl = create('div', '', 'ws-group-items');
-        for (const t of grp.items) {
-          const ind = threadIndicator(t);
-          const active = !draftMode && t.id === threadId;
-          const btn = create('button', '', 'conv-item' + (active ? ' active' : ''));
-          btn.type = 'button';
-          btn.setAttribute('role', 'listitem');
+      const listEl = create('div', '', 'ws-group-items');
+      listEl.id = listId;
+      listEl.hidden = collapsed;
+      for (const t of grp.items) {
+        const ind = threadIndicator(t);
+        const active = !draftMode && t.id === threadId;
+        const btn = create('button', '', 'conv-item' + (active ? ' active' : ''));
+        btn.type = 'button';
+        btn.setAttribute('role', 'listitem');
 
-          const main = create('div', '', 'conv-main');
-          const top = create('div', '', 'conv-top');
-          top.append(create('span', t.name || t.title || t.preview || t.id, 'conv-name'));
+        const main = create('div', '', 'conv-main');
+        const top = create('div', '', 'conv-top');
+        top.append(create('span', t.name || t.title || t.preview || t.id, 'conv-name'));
 
-          const slot = create('span', '', 'conv-status-slot');
-          if (ind === 'waiting') slot.append(create('span', '', 'conv-wait-dot'));
-          else if (ind === 'running') slot.append(create('span', '', 'conv-spinner'));
-          else {
-            const rel = compactRel(t.recencyAt ?? t.updatedAt);
-            if (rel) slot.append(create('span', rel, 'conv-time'));
-          }
-          top.append(slot);
-          main.append(top);
-
-          const foot = create('div', '', 'conv-foot');
-          if (ind === 'waiting') foot.append(create('span', '等待审批', 'conv-wait-label'));
-          else if (ind === 'running') foot.append(create('span', 'Working', 'conv-run-label'));
-          const previewText = t.preview && t.preview !== (t.name || t.title) ? t.preview : '';
-          if (previewText) foot.append(create('span', previewText, 'conv-foot-text'));
-          if (foot.childElementCount) main.append(foot);
-
-          btn.append(main);
-          btn.onclick = () => {
-            $('threads').value = t.id;
-            $('view-app').classList.add('in-chat');
-            select(t.id).catch((e) => notice(e.message));
-          };
-          listEl.append(btn);
+        const slot = create('span', '', 'conv-status-slot');
+        if (ind === 'waiting') slot.append(create('span', '', 'conv-wait-dot'));
+        else if (ind === 'running') slot.append(create('span', '', 'conv-spinner'));
+        else {
+          const rel = compactRel(t.recencyAt ?? t.updatedAt);
+          if (rel) slot.append(create('span', rel, 'conv-time'));
         }
-        sec.append(listEl);
+        top.append(slot);
+        main.append(top);
+
+        const foot = create('div', '', 'conv-foot');
+        if (ind === 'waiting') foot.append(create('span', '等待审批', 'conv-wait-label'));
+        else if (ind === 'running') foot.append(create('span', 'Working', 'conv-run-label'));
+        const previewText = t.preview && t.preview !== (t.name || t.title) ? t.preview : '';
+        if (previewText) foot.append(create('span', previewText, 'conv-foot-text'));
+        if (foot.childElementCount) main.append(foot);
+
+        btn.append(main);
+        btn.onclick = () => {
+          $('threads').value = t.id;
+          $('view-app').classList.add('in-chat');
+          select(t.id).catch((e) => notice(e.message));
+        };
+        listEl.append(btn);
       }
+      sec.append(listEl);
       return sec;
     }),
   );

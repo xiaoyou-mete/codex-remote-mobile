@@ -29,6 +29,16 @@ jobs:
         working-directory: plugin
         run: npm run build
 
+      - name: Verify generated plugin files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f plugin/plugins/codex-lan-companion/public/index.html
+          test -f plugin/plugins/codex-lan-companion/public/app.js
+          test -f plugin/plugins/codex-lan-companion/public/app.css
+          test -f plugin/plugins/codex-lan-companion/lib/bridge.mjs
+          test -f plugin/plugins/codex-lan-companion/ui/vendor/qrcode.js
+
       - name: Create release archives
         shell: bash
         run: |

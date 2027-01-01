@@ -41,6 +41,8 @@ codex plugin marketplace add "/绝对路径/codex-romete-mobile/plugin"
 codex plugin add codex-lan-companion@codex-lan-companion-marketplace
 ```
 
+手机页面源文件位于 `bridge/public`。`npm run build` 会生成 `plugin/plugins/codex-lan-companion/public`、插件适配版 `lib/bridge.mjs` 和二维码 vendor bundle。这些生成目录和文件不纳入 Git 追踪。制作 Release 压缩包前需要先执行构建，`npm run install:package` 会直接使用压缩包中的构建产物。
+
 修改插件后刷新本地缓存：
 
 ```sh

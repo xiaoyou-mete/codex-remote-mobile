@@ -30,6 +30,8 @@ codex plugin marketplace add "/绝对路径/codex-romete-mobile/plugin"
 codex plugin add codex-lan-companion@codex-lan-companion-marketplace
 ```
 
+手机页面源文件位于 `bridge/public`。构建脚本还会生成 `plugins/codex-lan-companion/lib/bridge.mjs` 和 `ui/vendor/qrcode.js`。这些生成文件不纳入 Git 追踪。制作 Release 压缩包前先执行 `npm run build`，`npm run install:package` 会直接使用压缩包里的构建产物。
+
 修改插件后刷新缓存：
 
 ```sh

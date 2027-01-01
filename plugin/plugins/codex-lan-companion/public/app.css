@@ -778,6 +778,9 @@ body.unpaired #view-app {
 .ws-group.collapsed .ws-group-chevron {
   transform: rotate(0deg);
 }
+.ws-group.collapsed .ws-group-items {
+  display: none;
+}
 .ws-group-name {
   flex: 1;
   min-width: 0;

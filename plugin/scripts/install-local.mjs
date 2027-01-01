@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { syncPluginCache } from './sync-plugin-cache.mjs';
 
 const pluginRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const marketplace = JSON.parse(readFileSync(resolve(pluginRoot, '.agents/plugins/marketplace.json'), 'utf8'));
@@ -74,6 +75,7 @@ function removeInstalled() {
 
 try {
   if (!process.argv.includes('--skip-build')) build();
+  syncPluginCache();
   removeInstalled();
   ensureMarketplace();
   run(codex, ['plugin', 'add', `${pluginName}@${marketplaceName}`]);

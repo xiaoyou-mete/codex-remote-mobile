@@ -17,3 +17,11 @@ tmp/
 # Handover docs
 HANDOVER.md
 
+# Generated from bridge/public by `npm run build`.
+plugins/codex-lan-companion/public/
+
+# Generated from bridge/src by `npm run build`.
+plugins/codex-lan-companion/lib/bridge.mjs
+
+# Generated vendor bundle from `npm run build`.
+plugins/codex-lan-companion/ui/vendor/qrcode.js
